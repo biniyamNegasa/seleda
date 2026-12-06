@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { CLUSTER_LABEL_MAX_LENGTH } from "../lib/wereqet/types";
 
 interface ClusterLabelProps {
   clusterId: string;
@@ -8,6 +9,7 @@ interface ClusterLabelProps {
   noteCount: number;
   x: number;
   y: number;
+  registerElement: (clusterId: string, el: HTMLElement | null) => void;
   onChangeLabel: (clusterId: string, nextLabel: string) => void;
 }
 
@@ -17,6 +19,7 @@ export const ClusterLabel = React.memo(function ClusterLabel({
   noteCount,
   x,
   y,
+  registerElement,
   onChangeLabel,
 }: ClusterLabelProps) {
   const [editing, setEditing] = React.useState(false);
@@ -34,9 +37,16 @@ export const ClusterLabel = React.memo(function ClusterLabel({
     }
   }, [editing]);
 
+  const setRef = React.useCallback(
+    (el: HTMLDivElement | null) => {
+      registerElement(clusterId, el);
+    },
+    [clusterId, registerElement],
+  );
+
   const commit = () => {
     setEditing(false);
-    const cleaned = draft.trim().slice(0, 48);
+    const cleaned = draft.trim().slice(0, CLUSTER_LABEL_MAX_LENGTH);
     if (cleaned !== label) {
       onChangeLabel(clusterId, cleaned);
     }
@@ -44,9 +54,10 @@ export const ClusterLabel = React.memo(function ClusterLabel({
 
   return (
     <div
+      ref={setRef}
       className="wereqet-cluster-label"
       style={{
-        transform: `translate3d(${Math.round(x)}px, ${Math.round(y - 34)}px, 0)`,
+        transform: `translate3d(${Math.round(x)}px, ${Math.round(y - 38)}px, 0)`,
       }}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
@@ -59,15 +70,17 @@ export const ClusterLabel = React.memo(function ClusterLabel({
           value={draft}
           aria-label="Cluster label"
           placeholder="Cluster label..."
-          maxLength={48}
+          maxLength={CLUSTER_LABEL_MAX_LENGTH}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
+              e.stopPropagation();
               commit();
             } else if (e.key === "Escape") {
               e.preventDefault();
+              e.stopPropagation();
               setDraft(label);
               setEditing(false);
             }

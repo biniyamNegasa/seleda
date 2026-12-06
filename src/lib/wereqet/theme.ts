@@ -89,7 +89,11 @@ export function subscribeThemeChanges(onChange: (resolved: ResolvedTheme) => voi
   const handleMedia = () => {
     // Only updates resolved theme when following system; never clears explicit stored override
     if (getStoredTheme() === null) {
-      onChange(getSystemTheme());
+      const next = getSystemTheme();
+      if (typeof document !== "undefined") {
+        document.documentElement.dataset.theme = next;
+      }
+      onChange(next);
     }
   };
 

@@ -1,4 +1,4 @@
-import { createId, type Note } from "./types";
+import { createId, type Note } from "./types.ts";
 
 export const SNAP_PREVIEW_RADIUS = 48;
 export const SNAP_CAPTURE_RADIUS = 28;
@@ -28,11 +28,9 @@ export interface BodyState {
   clusterId: string | null;
   flutterPhase: number;
   snapCooldown: number;
-  /** Spring settle target after a magnetic snap */
+  /** Spring settle target after a magnetic snap or cluster settle */
   snapTargetX: number | null;
   snapTargetY: number | null;
-  /** Smooth drop-in elevation animation */
-  dirty: boolean;
 }
 
 export interface MagneticCandidate {
@@ -96,23 +94,29 @@ export interface ActiveDrag {
   grabOffsetY: number;
   startWorldX: number;
   startWorldY: number;
-  /** Siblings following via spring physics when dragging a cluster */
-  siblings: Map<string, { offsetX: number; offsetY: number }>;
+  /** Siblings following via spring physics when dragging a cluster or multi-selection */
+  siblings: Map<string, { offsetX: number; offsetY: number; isClusterSibling: boolean }>;
   samples: DragSample[];
   peeled: boolean;
+  multiSelect: boolean;
+}
+
+export interface PositionCommit {
+  id: string;
+  x: number;
+  y: number;
+  clusterId?: string | null;
 }
 
 export interface PhysicsCallbacks {
-  onCommitPositions: (
-    updates: Array<{ id: string; x: number; y: number; clusterId?: string | null }>,
-  ) => void;
+  onCommitPositions: (updates: PositionCommit[]) => void;
   onClusterChanged: (
     noteIds: string[],
     newClusterId: string | null,
     removedClusterIds?: string[],
   ) => void;
   onFlickLaunch: (noteId: string, speed: number) => void;
-  onSnap: (intensity: number) => void;
+  onSnap: (intensity: number, sourceId: string, targetId: string) => void;
   onPeel: (noteId: string) => void;
   onGust: (strength: number) => void;
 }
@@ -133,9 +137,7 @@ export function computePaperShadow(z: number, isNight: boolean): string {
   const oy = ly * (3.2 + clamped * 32);
   const blur = 8 + clamped * 34;
   const spread = -1 + clamped * 2.5;
-  const elevAlpha = isNight
-    ? 0.36 + clamped * 0.22
-    : 0.1 + clamped * 0.12;
+  const elevAlpha = isNight ? 0.36 + clamped * 0.22 : 0.1 + clamped * 0.12;
 
   return `0 ${contactY.toFixed(1)}px ${contactBlur.toFixed(1)}px rgba(${rgb}, ${contactAlpha.toFixed(3)}), ${ox.toFixed(1)}px ${oy.toFixed(1)}px ${blur.toFixed(1)}px ${spread.toFixed(1)}px rgba(${rgb}, ${elevAlpha.toFixed(3)})`;
 }
@@ -146,6 +148,16 @@ export function formatPaperTransform(
 ): string {
   const scale = 1 + Math.min(1, body.z) * 0.045;
   const yaw = body.angle + (reducedMotion ? 0 : body.flutterYaw);
+
+  if (
+    body.z < 0.002 &&
+    Math.abs(body.vx) < 0.5 &&
+    Math.abs(body.vy) < 0.5 &&
+    Math.abs(body.rx) < 0.05 &&
+    Math.abs(body.ry) < 0.05
+  ) {
+    return `translate(${Math.round(body.x)}px, ${Math.round(body.y)}px) rotate(${yaw.toFixed(2)}deg)`;
+  }
 
   if (reducedMotion || (Math.abs(body.rx) < 0.05 && Math.abs(body.ry) < 0.05)) {
     return `translate3d(${body.x.toFixed(2)}px, ${body.y.toFixed(2)}px, 0) rotate(${yaw.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
@@ -212,7 +224,6 @@ export class PaperPhysicsEngine {
           snapCooldown: 0,
           snapTargetX: null,
           snapTargetY: null,
-          dirty: true,
         });
       }
     }
@@ -231,6 +242,28 @@ export class PaperPhysicsEngine {
     if (h > 20) body.h = h;
   }
 
+  /** Returns live rounded positions for all bodies (used by export/share/unload). */
+  public getPositionsSnapshot(): PositionCommit[] {
+    const updates: PositionCommit[] = [];
+    for (const b of this.bodies.values()) {
+      updates.push({
+        id: b.id,
+        x: Math.round(b.x * 10) / 10,
+        y: Math.round(b.y * 10) / 10,
+        clusterId: b.clusterId,
+      });
+    }
+    return updates;
+  }
+
+  /** Immediately commits any uncommitted positions (e.g., when turning off Breeze or switching boards). */
+  public flushCommit(): void {
+    if (this.pendingCommit) {
+      this.pendingCommit = false;
+      this.commitAllPositions();
+    }
+  }
+
   /** Soft toss-in lift when creating a brand new note. */
   public tossInNote(id: string): void {
     const body = this.bodies.get(id);
@@ -243,16 +276,27 @@ export class PaperPhysicsEngine {
     }
   }
 
-  /** Keyboard nudge for accessibility; checks magnetic snap after moving. */
-  public nudgeNote(id: string, dx: number, dy: number): void {
-    const body = this.bodies.get(id);
-    if (!body) return;
-    const members = body.clusterId
-      ? Array.from(this.bodies.values()).filter((b) => b.clusterId === body.clusterId)
-      : [body];
+  /** Keyboard nudge for accessibility; supports single or multi-selected notes and checks magnetic snap. */
+  public nudgeNotes(ids: string[], dx: number, dy: number): void {
+    const groupSet = new Set<string>();
+    for (const id of ids) {
+      const body = this.bodies.get(id);
+      if (!body) continue;
+      groupSet.add(body.id);
+      if (body.clusterId) {
+        for (const other of this.bodies.values()) {
+          if (other.clusterId === body.clusterId) {
+            groupSet.add(other.id);
+          }
+        }
+      }
+    }
+    if (groupSet.size === 0) return;
 
-    const updates: Array<{ id: string; x: number; y: number }> = [];
-    for (const m of members) {
+    const updates: PositionCommit[] = [];
+    for (const id of groupSet) {
+      const m = this.bodies.get(id);
+      if (!m) continue;
       m.x += dx;
       m.y += dy;
       m.snapTargetX = null;
@@ -260,15 +304,23 @@ export class PaperPhysicsEngine {
       updates.push({ id: m.id, x: m.x, y: m.y });
     }
 
-    if (members.length === 1) {
-      const match = this.findMagneticMatch(body, new Set([body.id]));
-      if (match && match.gap <= SNAP_CAPTURE_RADIUS) {
-        this.commitSnap(body, match, 0.7);
-        return;
+    if (groupSet.size === 1) {
+      const [onlyId] = groupSet;
+      const only = this.bodies.get(onlyId);
+      if (only) {
+        const match = this.findMagneticMatch(only, groupSet, groupSet);
+        if (match && match.gap <= SNAP_CAPTURE_RADIUS) {
+          this.commitSnap(only, match, 0.7);
+          return;
+        }
       }
     }
 
     this.callbacks.onCommitPositions(updates);
+  }
+
+  public nudgeNote(id: string, dx: number, dy: number): void {
+    this.nudgeNotes([id], dx, dy);
   }
 
   public startDrag(
@@ -276,6 +328,7 @@ export class PaperPhysicsEngine {
     worldX: number,
     worldY: number,
     altKey: boolean,
+    extraSelectedIds?: ReadonlySet<string>,
   ): void {
     const body = this.bodies.get(noteId);
     if (!body) return;
@@ -285,24 +338,58 @@ export class PaperPhysicsEngine {
     body.snapTargetX = null;
     body.snapTargetY = null;
 
+    const isMultiSelect = Boolean(
+      extraSelectedIds && extraSelectedIds.size > 1 && extraSelectedIds.has(noteId),
+    );
+
     let peeled = false;
-    if (altKey && body.clusterId) {
+    if (altKey && body.clusterId && !isMultiSelect) {
       this.peelBodyFromCluster(body);
       peeled = true;
     }
 
-    const siblings = new Map<string, { offsetX: number; offsetY: number }>();
+    const siblings = new Map<
+      string,
+      { offsetX: number; offsetY: number; isClusterSibling: boolean }
+    >();
+
+    // Collect cluster siblings for lead note
+    const followIds = new Set<string>();
     if (body.clusterId) {
       for (const other of this.bodies.values()) {
         if (other.id !== body.id && other.clusterId === body.clusterId) {
-          other.snapTargetX = null;
-          other.snapTargetY = null;
-          siblings.set(other.id, {
-            offsetX: other.x - body.x,
-            offsetY: other.y - body.y,
-          });
+          followIds.add(other.id);
         }
       }
+    }
+
+    // If multi-selecting, also include all other selected notes & their cluster siblings
+    if (isMultiSelect && extraSelectedIds) {
+      for (const selId of extraSelectedIds) {
+        if (selId === body.id) continue;
+        const selBody = this.bodies.get(selId);
+        if (!selBody) continue;
+        followIds.add(selId);
+        if (selBody.clusterId) {
+          for (const other of this.bodies.values()) {
+            if (other.id !== body.id && other.clusterId === selBody.clusterId) {
+              followIds.add(other.id);
+            }
+          }
+        }
+      }
+    }
+
+    for (const id of followIds) {
+      const other = this.bodies.get(id);
+      if (!other) continue;
+      other.snapTargetX = null;
+      other.snapTargetY = null;
+      siblings.set(other.id, {
+        offsetX: other.x - body.x,
+        offsetY: other.y - body.y,
+        isClusterSibling: Boolean(body.clusterId && other.clusterId === body.clusterId),
+      });
     }
 
     this.activeDrag = {
@@ -314,6 +401,7 @@ export class PaperPhysicsEngine {
       siblings,
       samples: [{ x: worldX, y: worldY, t: performance.now() }],
       peeled,
+      multiSelect: isMultiSelect,
     };
   }
 
@@ -340,12 +428,14 @@ export class PaperPhysicsEngine {
       drag.samples.shift();
     }
 
-    // Firm-tug peel check when dragging a note in a cluster
-    if (drag.siblings.size > 0 && !drag.peeled && lead.clusterId) {
+    // Firm-tug peel check when dragging a single note in a cluster (not multi-select)
+    if (!drag.multiSelect && drag.siblings.size > 0 && !drag.peeled && lead.clusterId) {
       const speed = Math.hypot(instVx, instVy);
-      const totalDist = Math.hypot(worldX - drag.startWorldX, worldY - drag.startWorldY);
+      const totalDist = Math.hypot(
+        worldX - drag.startWorldX,
+        worldY - drag.startWorldY,
+      );
 
-      // Check tension against siblings (pinned siblings resist immediately!)
       let maxLag = 0;
       let hasPinnedSibling = false;
       for (const [sibId, off] of drag.siblings) {
@@ -400,9 +490,16 @@ export class PaperPhysicsEngine {
     const clampedSpeed = Math.min(speed, maxSpeed);
 
     const groupIds = new Set<string>([lead.id, ...drag.siblings.keys()]);
+    let anyPinnedInGroup = lead.pinned;
+    for (const sibId of drag.siblings.keys()) {
+      if (this.bodies.get(sibId)?.pinned) {
+        anyPinnedInGroup = true;
+        break;
+      }
+    }
 
-    // Check immediate magnetic snap on gentle drop (or low speed)
-    if (clampedSpeed < 220) {
+    // Check immediate magnetic snap on gentle drop (when not multi-selecting unrelated notes)
+    if (clampedSpeed < 220 && !drag.multiSelect) {
       const match = this.findGroupMagneticMatch(groupIds);
       if (match && match.gap <= SNAP_CAPTURE_RADIUS) {
         this.commitGroupSnap(groupIds, match, 0.78);
@@ -411,8 +508,8 @@ export class PaperPhysicsEngine {
       }
     }
 
-    // Launch into aerodynamic flight!
-    if (clampedSpeed >= 180 && !lead.pinned) {
+    // Launch into aerodynamic flight (don't tear a cluster away from a pinned member)
+    if (clampedSpeed >= 180 && !anyPinnedInGroup) {
       if (drag.siblings.size === 0) {
         lead.vx = vx;
         lead.vy = vy;
@@ -422,11 +519,22 @@ export class PaperPhysicsEngine {
         }
         this.callbacks.onFlickLaunch(lead.id, clampedSpeed);
       } else {
-        // Cluster glides together with slightly heavier feel
+        // Snap siblings into exact relative alignment before launching so cluster seams stay crisp
         const clusterFactor = 0.56;
-        for (const id of groupIds) {
-          const b = this.bodies.get(id);
-          if (!b || b.pinned) continue;
+        lead.vx = vx * clusterFactor;
+        lead.vy = vy * clusterFactor;
+        if (!this.reducedMotion) {
+          lead.z = Math.max(lead.z, 0.32);
+          lead.vz = 0.25;
+        }
+        for (const [sibId, off] of drag.siblings) {
+          const b = this.bodies.get(sibId);
+          if (!b) continue;
+          if (off.isClusterSibling) {
+            // Pull slightly closer toward exact seam offset while gliding together
+            b.x = lead.x + off.offsetX;
+            b.y = lead.y + off.offsetY;
+          }
           b.vx = vx * clusterFactor;
           b.vy = vy * clusterFactor;
           if (!this.reducedMotion) {
@@ -440,14 +548,36 @@ export class PaperPhysicsEngine {
     } else {
       lead.vx = 0;
       lead.vy = 0;
-      for (const sibId of drag.siblings.keys()) {
+      let anySpringSettling = false;
+      for (const [sibId, off] of drag.siblings) {
         const sib = this.bodies.get(sibId);
-        if (sib) {
-          sib.vx *= 0.2;
-          sib.vy *= 0.2;
+        if (!sib) continue;
+        if (sib.pinned) {
+          sib.vx = 0;
+          sib.vy = 0;
+          continue;
+        }
+        // Spring-settle lagging siblings cleanly back to their exact offset relative to lead
+        const targetX = lead.x + off.offsetX;
+        const targetY = lead.y + off.offsetY;
+        if (Math.hypot(targetX - sib.x, targetY - sib.y) > 0.75) {
+          sib.snapTargetX = targetX;
+          sib.snapTargetY = targetY;
+          sib.vx *= 0.35;
+          sib.vy *= 0.35;
+          anySpringSettling = true;
+        } else {
+          sib.x = targetX;
+          sib.y = targetY;
+          sib.vx = 0;
+          sib.vy = 0;
         }
       }
-      this.commitAllPositions();
+      if (anySpringSettling) {
+        this.pendingCommit = true;
+      } else {
+        this.commitAllPositions();
+      }
     }
 
     this.activeCue = null;
@@ -474,7 +604,6 @@ export class PaperPhysicsEngine {
     body.clusterId = null;
     body.snapCooldown = 0.45;
 
-    // Check how many notes remain in oldClusterId
     const remaining = Array.from(this.bodies.values()).filter(
       (b) => b.clusterId === oldClusterId,
     );
@@ -503,6 +632,30 @@ export class PaperPhysicsEngine {
     this.callbacks.onPeel(body.id);
   }
 
+  /** Groups non-dragged bodies by clusterId (singletons for unclustered notes) so clusters move cohesively. */
+  private buildCohesiveGroups(drag: ActiveDrag | null): BodyState[][] {
+    const clustered = new Map<string, BodyState[]>();
+    const groups: BodyState[][] = [];
+
+    for (const body of this.bodies.values()) {
+      if (drag && (drag.leadId === body.id || drag.siblings.has(body.id))) {
+        continue;
+      }
+      if (body.clusterId) {
+        const list = clustered.get(body.clusterId);
+        if (list) list.push(body);
+        else clustered.set(body.clusterId, [body]);
+      } else {
+        groups.push([body]);
+      }
+    }
+
+    for (const list of clustered.values()) {
+      groups.push(list);
+    }
+    return groups;
+  }
+
   public applyWindGust(
     originX: number,
     originY: number,
@@ -516,31 +669,42 @@ export class PaperPhysicsEngine {
     const uy = dirY / len;
     const s = Math.max(0.35, Math.min(1.5, strength));
 
-    // Push unpinned notes
+    const groups = this.buildCohesiveGroups(this.activeDrag);
     let movedAny = false;
-    for (const body of this.bodies.values()) {
-      if (body.pinned) continue;
-      if (this.activeDrag && (this.activeDrag.leadId === body.id || this.activeDrag.siblings.has(body.id))) {
-        continue;
+
+    for (const group of groups) {
+      // If any sheet in a cluster is pinned, the cluster stays anchored!
+      if (group.some((b) => b.pinned)) continue;
+
+      let cx = 0;
+      let cy = 0;
+      for (const b of group) {
+        cx += b.x + b.w * 0.5;
+        cy += b.y + b.h * 0.5;
       }
+      cx /= group.length;
+      cy /= group.length;
 
-      const cx = body.x + body.w * 0.5;
-      const cy = body.y + body.h * 0.5;
       const dist = Math.hypot(cx - originX, cy - originY);
-      const falloff = corridorRadius > 0 ? Math.max(0.28, 1 - dist / (corridorRadius * 1.6)) : 1;
+      const falloff =
+        corridorRadius > 0 ? Math.max(0.28, 1 - dist / (corridorRadius * 1.6)) : 1;
 
-      const massFactor = body.clusterId ? 0.55 : 1.0;
+      const massFactor = group.length > 1 ? 0.55 : 1.0;
       const impulse = (520 + Math.random() * 240) * s * falloff * massFactor;
       const jitter = (Math.random() - 0.5) * 90;
+      const dvx = ux * impulse - uy * jitter;
+      const dvy = uy * impulse + ux * jitter;
 
-      body.vx += ux * impulse - uy * jitter;
-      body.vy += uy * impulse + ux * jitter;
-      body.snapTargetX = null;
-      body.snapTargetY = null;
+      for (const body of group) {
+        body.vx += dvx;
+        body.vy += dvy;
+        body.snapTargetX = null;
+        body.snapTargetY = null;
 
-      if (!this.reducedMotion) {
-        body.z = Math.max(body.z, 0.25 + 0.35 * s * massFactor);
-        body.vz = Math.max(body.vz, 0.45 * s * massFactor);
+        if (!this.reducedMotion) {
+          body.z = Math.max(body.z, 0.25 + 0.35 * s * massFactor);
+          body.vz = Math.max(body.vz, 0.45 * s * massFactor);
+        }
       }
       movedAny = true;
     }
@@ -581,7 +745,7 @@ export class PaperPhysicsEngine {
     let anyMotion = false;
     const drag = this.activeDrag;
 
-    // 1. Update drag lead + spring-following cluster siblings
+    // 1. Update drag lead + spring-following cluster/multi-select siblings
     if (drag) {
       anyMotion = true;
       const lead = this.bodies.get(drag.leadId);
@@ -597,12 +761,10 @@ export class PaperPhysicsEngine {
           lead.ry += (targetRy - lead.ry) * Math.min(1, dt * 14);
         }
 
-        // Spring-follow siblings
         for (const [sibId, offset] of drag.siblings) {
           const sib = this.bodies.get(sibId);
           if (!sib) continue;
           if (sib.pinned) {
-            // Pinned sibling holds firm (slight shiver)
             sib.z += (0 - sib.z) * Math.min(1, dt * 12);
             continue;
           }
@@ -625,15 +787,18 @@ export class PaperPhysicsEngine {
           }
         }
 
-        // Compute live pre-snap magnetic cue while dragging
-        const groupIds = new Set<string>([lead.id, ...drag.siblings.keys()]);
-        this.activeCue = this.findGroupMagneticMatch(groupIds);
+        if (!drag.multiSelect) {
+          const groupIds = new Set<string>([lead.id, ...drag.siblings.keys()]);
+          this.activeCue = this.findGroupMagneticMatch(groupIds);
+        } else {
+          this.activeCue = null;
+        }
       }
     } else {
       this.activeCue = null;
     }
 
-    // 2. Ambient Breeze mode
+    // 2. Ambient Breeze mode (clusters drift together cohesively!)
     if (this.breezeEnabled && !this.reducedMotion) {
       anyMotion = true;
       const windX =
@@ -641,7 +806,6 @@ export class PaperPhysicsEngine {
       const windY =
         -8 + 16 * Math.cos(this.time * 0.52) + 8 * Math.sin(this.time * 1.35);
 
-      // Compute center of mass so breezy notes softly stay in desk neighborhood
       let cxSum = 0;
       let cySum = 0;
       let count = 0;
@@ -653,38 +817,62 @@ export class PaperPhysicsEngine {
       const centerX = viewportCenterWorld?.x ?? (count ? cxSum / count : 0);
       const centerY = viewportCenterWorld?.y ?? (count ? cySum / count : 0);
 
-      for (const body of this.bodies.values()) {
-        if (drag && (drag.leadId === body.id || drag.siblings.has(body.id))) continue;
-        if (body.pinned) {
-          body.flutterYaw = Math.sin(this.time * 5.2 + body.flutterPhase) * 0.35;
+      const groups = this.buildCohesiveGroups(drag);
+      for (const group of groups) {
+        const anchored = group.some((b) => b.pinned);
+        if (anchored) {
+          for (const body of group) {
+            body.flutterYaw = Math.sin(this.time * 5.2 + body.flutterPhase) * 0.35;
+          }
           continue;
         }
-        const phase = body.flutterPhase;
-        const mass = body.clusterId ? 0.38 : 1.0;
-        const localGust = 0.72 + 0.35 * Math.sin(this.time * 1.4 + phase);
 
-        body.vx += windX * localGust * mass * dt * 1.2;
-        body.vy += windY * localGust * mass * dt * 1.2;
+        // Compute shared group centroid & phase so clustered notes stay snapped together
+        let gx = 0;
+        let gy = 0;
+        for (const b of group) {
+          gx += b.x;
+          gy += b.y;
+        }
+        gx /= group.length;
+        gy /= group.length;
 
-        // Soft invisible desk-edge return breeze if drifting very far from view
-        const dxCenter = body.x - centerX;
-        const dyCenter = body.y - centerY;
+        const groupPhase = group[0].flutterPhase;
+        const mass = group.length > 1 ? 0.38 : 1.0;
+        const localGust = 0.72 + 0.35 * Math.sin(this.time * 1.4 + groupPhase);
+
+        let dvx = windX * localGust * mass * dt * 1.2;
+        let dvy = windY * localGust * mass * dt * 1.2;
+
+        // Soft invisible desk-edge return breeze if drifting far from view
+        const dxCenter = gx - centerX;
+        const dyCenter = gy - centerY;
         const distCenter = Math.hypot(dxCenter, dyCenter);
         if (distCenter > 880) {
           const pull = (distCenter - 880) * 0.45 * mass;
-          body.vx -= (dxCenter / distCenter) * pull * dt;
-          body.vy -= (dyCenter / distCenter) * pull * dt;
+          dvx -= (dxCenter / distCenter) * pull * dt;
+          dvy -= (dyCenter / distCenter) * pull * dt;
         }
 
-        // Gentle paper lift & corner flutter
-        const flutterTargetZ =
-          (0.055 + 0.045 * Math.sin(this.time * 2.1 + phase)) * mass;
-        if (body.z < flutterTargetZ) {
-          body.z += (flutterTargetZ - body.z) * Math.min(1, dt * 4);
+        for (const body of group) {
+          body.vx += dvx;
+          body.vy += dvy;
+
+          const phase = body.flutterPhase;
+          const flutterTargetZ =
+            (0.055 + 0.045 * Math.sin(this.time * 2.1 + phase)) * mass;
+          if (body.z < flutterTargetZ) {
+            body.z += (flutterTargetZ - body.z) * Math.min(1, dt * 4);
+          }
+          body.flutterYaw = Math.sin(this.time * 2.6 + phase) * 1.15 * mass;
+          body.rx +=
+            (Math.sin(this.time * 3.1 + phase) * 2.4 * mass - body.rx) *
+            Math.min(1, dt * 6);
+          body.ry +=
+            (Math.cos(this.time * 2.5 + phase) * 3.0 * mass - body.ry) *
+            Math.min(1, dt * 6);
         }
-        body.flutterYaw = Math.sin(this.time * 2.6 + phase) * 1.15 * mass;
-        body.rx += (Math.sin(this.time * 3.1 + phase) * 2.4 * mass - body.rx) * Math.min(1, dt * 6);
-        body.ry += (Math.cos(this.time * 2.5 + phase) * 3.0 * mass - body.ry) * Math.min(1, dt * 6);
+        this.pendingCommit = true;
       }
 
       // Spawn subtle ambient breeze streamlines
@@ -695,8 +883,8 @@ export class PaperPhysicsEngine {
           type: "gust",
           x: viewportCenterWorld.x - 540 + (Math.random() - 0.5) * 320,
           y: viewportCenterWorld.y + (Math.random() - 0.5) * 580,
-          vx: (windX * 4.5 + 140),
-          vy: (windY * 4.5),
+          vx: windX * 4.5 + 140,
+          vy: windY * 4.5,
           length: 75 + Math.random() * 70,
           age: 0,
           maxAge: 1.35 + Math.random() * 0.65,
@@ -712,13 +900,14 @@ export class PaperPhysicsEngine {
     for (const body of this.bodies.values()) {
       if (body.snapCooldown > 0) {
         body.snapCooldown = Math.max(0, body.snapCooldown - dt);
+        anyMotion = true;
       }
 
       if (drag && (drag.leadId === body.id || drag.siblings.has(body.id))) {
         continue;
       }
 
-      // Spring settle into a snapped position
+      // Spring settle into a snapped or aligned position
       if (body.snapTargetX !== null && body.snapTargetY !== null) {
         const dx = body.snapTargetX - body.x;
         const dy = body.snapTargetY - body.y;
@@ -765,14 +954,18 @@ export class PaperPhysicsEngine {
         body.vy *= dragFactor;
 
         if (!this.reducedMotion) {
-          // Aerodynamic lift slows descent while moving fast, gravity pulls gently to desk
           const aeroLift = Math.min(1.6, speed * 0.0014);
           const gravity = 2.65;
           body.vz += (aeroLift - gravity) * dt;
           body.z += body.vz * dt;
           if (body.z <= 0) {
             body.z = 0;
-            body.vz = 0;
+            // Subtle damped paper micro-settle on brisk touchdown
+            if (body.vz < -0.9 && speed > 90) {
+              body.vz = -body.vz * 0.16;
+            } else {
+              body.vz = 0;
+            }
           } else if (body.z > 1.0) {
             body.z = 1.0;
             if (body.vz > 0) body.vz *= 0.4;
@@ -790,10 +983,10 @@ export class PaperPhysicsEngine {
           body.ry = 0;
         }
 
-        // Mid-flight magnetic catch for unclustered gliding notes!
+        // Mid-flight magnetic catch for unclustered gliding notes
         if (!body.clusterId && body.snapCooldown <= 0 && speed > 18 && speed < 1180) {
           const exclude = new Set([body.id]);
-          const match = this.findMagneticMatch(body, exclude);
+          const match = this.findMagneticMatch(body, exclude, exclude);
           if (match) {
             if (!this.activeCue || match.strength > this.activeCue.strength) {
               this.activeCue = match;
@@ -807,7 +1000,7 @@ export class PaperPhysicsEngine {
         }
 
         // Snap cleanly to zero once settled
-        if (!this.breezeEnabled && speed <= 4.5 && body.z <= 0.004) {
+        if (!this.breezeEnabled && speed <= 4.5 && body.z <= 0.004 && Math.abs(body.vz) <= 0.05) {
           body.vx = 0;
           body.vy = 0;
           body.z = 0;
@@ -848,7 +1041,7 @@ export class PaperPhysicsEngine {
     }
 
     // 5. Commit settled positions back to React state / persistence
-    if (this.pendingCommit && !drag && !anyFreeGliding) {
+    if (this.pendingCommit && !drag && !anyFreeGliding && !this.breezeEnabled) {
       this.pendingCommit = false;
       this.commitAllPositions();
     }
@@ -857,16 +1050,7 @@ export class PaperPhysicsEngine {
   }
 
   private commitAllPositions(): void {
-    const updates: Array<{ id: string; x: number; y: number; clusterId?: string | null }> = [];
-    for (const b of this.bodies.values()) {
-      updates.push({
-        id: b.id,
-        x: Math.round(b.x * 10) / 10,
-        y: Math.round(b.y * 10) / 10,
-        clusterId: b.clusterId,
-      });
-    }
-    this.callbacks.onCommitPositions(updates);
+    this.callbacks.onCommitPositions(this.getPositionsSnapshot());
   }
 
   public findGroupMagneticMatch(groupIds: Set<string>): MagneticCandidate | null {
@@ -874,7 +1058,7 @@ export class PaperPhysicsEngine {
     for (const id of groupIds) {
       const body = this.bodies.get(id);
       if (!body) continue;
-      const cand = this.findMagneticMatch(body, groupIds);
+      const cand = this.findMagneticMatch(body, groupIds, groupIds);
       if (cand && (!best || cand.gap < best.gap)) {
         best = cand;
       }
@@ -885,6 +1069,7 @@ export class PaperPhysicsEngine {
   public findMagneticMatch(
     source: BodyState,
     excludeIds: Set<string>,
+    groupIds: Set<string> = excludeIds,
   ): MagneticCandidate | null {
     let best: MagneticCandidate | null = null;
 
@@ -915,7 +1100,14 @@ export class PaperPhysicsEngine {
           if (Math.abs(aT - bT) <= 18) snapY = bT;
           else if (Math.abs(aB - bB) <= 18) snapY = bB - source.h;
           const snapX = bL - source.w - SEAM_GAP;
-          if (!this.wouldOverlapAny(snapX, snapY, source.w, source.h, excludeIds)) {
+          if (
+            !this.wouldGroupOverlapAny(
+              groupIds,
+              snapX - source.x,
+              snapY - source.y,
+              excludeIds,
+            )
+          ) {
             if (!best || gapRL < best.gap) {
               best = {
                 sourceId: source.id,
@@ -945,7 +1137,14 @@ export class PaperPhysicsEngine {
           if (Math.abs(aT - bT) <= 18) snapY = bT;
           else if (Math.abs(aB - bB) <= 18) snapY = bB - source.h;
           const snapX = bR + SEAM_GAP;
-          if (!this.wouldOverlapAny(snapX, snapY, source.w, source.h, excludeIds)) {
+          if (
+            !this.wouldGroupOverlapAny(
+              groupIds,
+              snapX - source.x,
+              snapY - source.y,
+              excludeIds,
+            )
+          ) {
             if (!best || gapLR < best.gap) {
               best = {
                 sourceId: source.id,
@@ -983,7 +1182,14 @@ export class PaperPhysicsEngine {
           if (Math.abs(aL - bL) <= 18) snapX = bL;
           else if (Math.abs(aR - bR) <= 18) snapX = bR - source.w;
           const snapY = bT - source.h - SEAM_GAP;
-          if (!this.wouldOverlapAny(snapX, snapY, source.w, source.h, excludeIds)) {
+          if (
+            !this.wouldGroupOverlapAny(
+              groupIds,
+              snapX - source.x,
+              snapY - source.y,
+              excludeIds,
+            )
+          ) {
             if (!best || gapBT < best.gap) {
               best = {
                 sourceId: source.id,
@@ -1013,7 +1219,14 @@ export class PaperPhysicsEngine {
           if (Math.abs(aL - bL) <= 18) snapX = bL;
           else if (Math.abs(aR - bR) <= 18) snapX = bR - source.w;
           const snapY = bB + SEAM_GAP;
-          if (!this.wouldOverlapAny(snapX, snapY, source.w, source.h, excludeIds)) {
+          if (
+            !this.wouldGroupOverlapAny(
+              groupIds,
+              snapX - source.x,
+              snapY - source.y,
+              excludeIds,
+            )
+          ) {
             if (!best || gapTB < best.gap) {
               best = {
                 sourceId: source.id,
@@ -1041,23 +1254,29 @@ export class PaperPhysicsEngine {
     return best;
   }
 
-  private wouldOverlapAny(
-    x: number,
-    y: number,
-    w: number,
-    h: number,
+  /** Checks that shifting EVERY member of groupIds by (dx, dy) won't overlap any non-excluded note. */
+  private wouldGroupOverlapAny(
+    groupIds: Set<string>,
+    dx: number,
+    dy: number,
     excludeIds: Set<string>,
   ): boolean {
     const pad = 3;
-    for (const b of this.bodies.values()) {
-      if (excludeIds.has(b.id)) continue;
-      if (
-        x + pad < b.x + b.w &&
-        x + w - pad > b.x &&
-        y + pad < b.y + b.h &&
-        y + h - pad > b.y
-      ) {
-        return true;
+    for (const memberId of groupIds) {
+      const m = this.bodies.get(memberId);
+      if (!m) continue;
+      const mx = m.x + dx;
+      const my = m.y + dy;
+      for (const b of this.bodies.values()) {
+        if (excludeIds.has(b.id)) continue;
+        if (
+          mx + pad < b.x + b.w &&
+          mx + m.w - pad > b.x &&
+          my + pad < b.y + b.h &&
+          my + m.h - pad > b.y
+        ) {
+          return true;
+        }
       }
     }
     return false;
@@ -1132,7 +1351,7 @@ export class PaperPhysicsEngine {
       targetClusterId,
       Array.from(oldClusterIds),
     );
-    this.callbacks.onSnap(intensity);
+    this.callbacks.onSnap(intensity, source.id, target.id);
     this.pendingCommit = true;
   }
 }

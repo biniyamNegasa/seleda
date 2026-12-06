@@ -7,7 +7,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@ui-sdk/react/popover";
-import type { Board } from "../lib/wereqet/types";
+import { BOARD_NAME_MAX_LENGTH, type Board } from "../lib/wereqet/types";
 
 interface BoardSwitcherProps {
   boards: Board[];
@@ -40,7 +40,7 @@ export function BoardSwitcher({
   }, [activeBoard.id, activeBoard.name, open]);
 
   const commitRename = () => {
-    const trimmed = nameDraft.trim().slice(0, 48);
+    const trimmed = nameDraft.trim().slice(0, BOARD_NAME_MAX_LENGTH);
     if (trimmed && trimmed !== activeBoard.name) {
       onRenameBoard(activeBoard.id, trimmed);
     } else {
@@ -121,10 +121,18 @@ export function BoardSwitcher({
                 id="wereqet-board-rename"
                 type="text"
                 value={nameDraft}
-                maxLength={48}
+                maxLength={BOARD_NAME_MAX_LENGTH}
                 autoFocus
                 onChange={(e) => setNameDraft(e.target.value)}
                 onBlur={commitRename}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setNameDraft(activeBoard.name);
+                    setRenaming(false);
+                  }
+                }}
                 style={{
                   flex: 1,
                   minWidth: 0,

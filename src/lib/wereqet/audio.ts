@@ -5,9 +5,12 @@ class WereqetAudio {
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
   private breezeWanted = false;
+  private tabHidden = false;
   private breezeGain: GainNode | null = null;
   private breezeSource: AudioBufferSourceNode | null = null;
   private breezeLfo: OscillatorNode | null = null;
+  private breezeStopTimer: number | null = null;
+  private visibilityListenerAttached = false;
 
   constructor() {
     if (typeof window !== "undefined") {
@@ -16,8 +19,19 @@ class WereqetAudio {
       } catch {
         this.muted = false;
       }
+      if (typeof document !== "undefined") {
+        this.tabHidden = document.hidden;
+        document.addEventListener("visibilitychange", this.handleVisibilityChange);
+        this.visibilityListenerAttached = true;
+      }
     }
   }
+
+  private handleVisibilityChange = (): void => {
+    if (typeof document === "undefined") return;
+    this.tabHidden = document.hidden;
+    this.syncBreezeBed();
+  };
 
   public isMuted(): boolean {
     return this.muted;
@@ -54,13 +68,19 @@ class WereqetAudio {
         return null;
       }
     }
-    if (this.ctx.state === "suspended") {
-      this.ctx.resume().catch(() => {});
-    }
     if (!this.noiseBuffer && this.ctx) {
       this.noiseBuffer = this.createPinkishNoiseBuffer(this.ctx, 2.0);
     }
-    this.syncBreezeBed();
+    if (this.ctx.state === "suspended") {
+      this.ctx
+        .resume()
+        .then(() => {
+          this.syncBreezeBed();
+        })
+        .catch(() => {});
+    } else {
+      this.syncBreezeBed();
+    }
     return this.ctx;
   }
 
@@ -83,7 +103,7 @@ class WereqetAudio {
 
   /** Velocity-scaled paper-in-air flick whoosh. */
   public playFlick(speed: number): void {
-    if (this.muted) return;
+    if (this.muted || this.tabHidden) return;
     const ctx = this.unlock();
     if (!ctx || !this.noiseBuffer) return;
 
@@ -117,14 +137,14 @@ class WereqetAudio {
 
   /** Soft tactile magnetic edge-snap "thuck" + subtle paper-edge tap. */
   public playSnap(intensity = 0.85): void {
-    if (this.muted) return;
+    if (this.muted || this.tabHidden) return;
     const ctx = this.unlock();
     if (!ctx) return;
 
     const now = ctx.currentTime;
     const level = Math.max(0.3, Math.min(1, intensity));
 
-    // Low-mid resonant magnetic thuck (180Hz -> 95Hz, 38ms)
+    // Low-mid resonant magnetic thuck (182Hz -> 92Hz, 38ms)
     const osc = ctx.createOscillator();
     osc.type = "triangle";
     osc.frequency.setValueAtTime(182, now);
@@ -163,7 +183,7 @@ class WereqetAudio {
 
   /** Light rising high-pass noise sweep on peeling a note free from a cluster. */
   public playPeel(): void {
-    if (this.muted) return;
+    if (this.muted || this.tabHidden) return;
     const ctx = this.unlock();
     if (!ctx || !this.noiseBuffer) return;
 
@@ -191,7 +211,7 @@ class WereqetAudio {
 
   /** Gentle sweeping air whoosh for manual wind gusts. */
   public playGust(strength = 0.85): void {
-    if (this.muted) return;
+    if (this.muted || this.tabHidden) return;
     const ctx = this.unlock();
     if (!ctx || !this.noiseBuffer) return;
 
@@ -222,7 +242,7 @@ class WereqetAudio {
 
   /** Subtle crisp tack sound when pinning or unpinning a note. */
   public playPin(pinned: boolean): void {
-    if (this.muted) return;
+    if (this.muted || this.tabHidden) return;
     const ctx = this.unlock();
     if (!ctx) return;
 
@@ -249,19 +269,59 @@ class WereqetAudio {
     this.syncBreezeBed();
   }
 
+  private stopBreezeNodes(): void {
+    if (this.breezeStopTimer !== null && typeof window !== "undefined") {
+      window.clearTimeout(this.breezeStopTimer);
+      this.breezeStopTimer = null;
+    }
+    try {
+      this.breezeSource?.stop();
+      this.breezeSource?.disconnect();
+    } catch {
+      // ignore
+    }
+    try {
+      this.breezeLfo?.stop();
+      this.breezeLfo?.disconnect();
+    } catch {
+      // ignore
+    }
+    try {
+      this.breezeGain?.disconnect();
+    } catch {
+      // ignore
+    }
+    this.breezeSource = null;
+    this.breezeLfo = null;
+    this.breezeGain = null;
+  }
+
   private syncBreezeBed(): void {
-    const shouldPlay = this.breezeWanted && !this.muted;
+    const shouldPlay = this.breezeWanted && !this.muted && !this.tabHidden;
     if (!shouldPlay) {
       if (this.breezeGain && this.ctx) {
         const now = this.ctx.currentTime;
         this.breezeGain.gain.cancelScheduledValues(now);
-        this.breezeGain.gain.setTargetAtTime(0.0001, now, 0.14);
+        this.breezeGain.gain.setTargetAtTime(0, now, 0.1);
+        if (this.breezeStopTimer === null && typeof window !== "undefined") {
+          this.breezeStopTimer = window.setTimeout(() => {
+            this.breezeStopTimer = null;
+            if (!this.breezeWanted || this.muted || this.tabHidden) {
+              this.stopBreezeNodes();
+            }
+          }, 480);
+        }
       }
       return;
     }
 
+    if (this.breezeStopTimer !== null && typeof window !== "undefined") {
+      window.clearTimeout(this.breezeStopTimer);
+      this.breezeStopTimer = null;
+    }
+
     if (!this.ctx || this.ctx.state !== "running" || !this.noiseBuffer) {
-      // Will start automatically once unlocked on next gesture
+      // Will start automatically once unlocked on next gesture or resume()
       return;
     }
 
@@ -304,15 +364,17 @@ class WereqetAudio {
   }
 
   public dispose(): void {
-    try {
-      this.breezeSource?.stop();
-      this.breezeLfo?.stop();
-    } catch {
-      // ignore
+    this.breezeWanted = false;
+    this.stopBreezeNodes();
+    if (this.visibilityListenerAttached && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+      this.visibilityListenerAttached = false;
     }
-    this.breezeSource = null;
-    this.breezeLfo = null;
-    this.breezeGain = null;
+    if (this.ctx && this.ctx.state !== "closed") {
+      this.ctx.close().catch(() => {});
+    }
+    this.ctx = null;
+    this.noiseBuffer = null;
   }
 }
 

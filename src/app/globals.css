@@ -1,11 +1,10 @@
 @import "@fontsource-variable/geist/wght.css";
 @import "@fontsource-variable/geist-mono/wght.css";
-@import "tailwindcss";
 
 :root {
   color-scheme: light dark;
 
-  --font-sans: "Geist Variable", "Noto Sans Ethiopic", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Geist Variable", "Noto Sans Ethiopic", "Kefa", "Ebrima", "Nyala", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;
 
   /* Desk & HUD tokens via light-dark() so CSS follows <meta name="color-scheme"> cleanly */
@@ -19,6 +18,7 @@
     var(--vignette-tint),
     transparent 62%
   );
+  --shadow-rgb: 58, 44, 28;
 
   --ink-primary: light-dark(#241f1a, #f2ece1);
   --ink-muted: light-dark(#6c6256, #a4998a);
@@ -35,6 +35,10 @@
   --accent: light-dark(#b85a3a, #e08b63);
   --accent-ink: light-dark(#fdf9f4, #1b1612);
   --danger: light-dark(#a63b2d, #e07668);
+
+  --pin-hi: light-dark(#e8a484, #f4c1a6);
+  --pin-mid: light-dark(#b85a3a, #e08b63);
+  --pin-lo: light-dark(#7d361e, #944a2a);
 
   /* Paper ink is always warm espresso for illuminated matte paper feel */
   --paper-ink: #241f1a;
@@ -57,8 +61,8 @@
   /* Highlight rim on matte paper top edge */
   --paper-highlight: light-dark(rgba(255, 255, 255, 0.72), rgba(255, 250, 240, 0.34));
 
-  /* Light-direction & shadow base (Daylight default: top-left window) */
-  --is-night: 0;
+  /* Zoom compensation scale for world-mounted chrome (updated imperatively) */
+  --inv-zoom: 1;
 
   font-family: var(--font-sans);
   font-synthesis: none;
@@ -69,21 +73,21 @@
   color-scheme: dark !important;
   --vignette-x: 50%;
   --vignette-y: 18%;
-  --is-night: 1;
+  --shadow-rgb: 8, 6, 4;
 }
 
 :root:has(> head > meta[name="color-scheme"][content="light"]) {
   color-scheme: light !important;
   --vignette-x: 18%;
   --vignette-y: 12%;
-  --is-night: 0;
+  --shadow-rgb: 58, 44, 28;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
     --vignette-x: 50%;
     --vignette-y: 18%;
-    --is-night: 1;
+    --shadow-rgb: 8, 6, 4;
   }
 }
 
@@ -111,7 +115,9 @@
   }
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
@@ -179,7 +185,8 @@ textarea {
   cursor: grabbing;
 }
 
-.wereqet-desk[data-gust-mode="true"] {
+.wereqet-desk[data-gust-mode="true"],
+.wereqet-desk[data-marquee="true"] {
   cursor: crosshair;
 }
 
@@ -196,7 +203,6 @@ textarea {
   inset: 0;
   pointer-events: none;
   background-image: radial-gradient(circle, var(--desk-dot) 1.15px, transparent 1.15px);
-  will-change: background-position, background-size;
   z-index: 0;
 }
 
@@ -209,6 +215,15 @@ textarea {
   z-index: 2;
 }
 
+.wereqet-marquee {
+  position: absolute;
+  pointer-events: none;
+  border: 1.5px dashed var(--accent);
+  background: color-mix(in oklab, var(--accent) 11%, transparent);
+  border-radius: 6px;
+  z-index: 25;
+}
+
 /* Infinite World Layer */
 .wereqet-world {
   position: absolute;
@@ -218,9 +233,7 @@ textarea {
   height: 0;
   transform-origin: 0 0;
   perspective: 1100px;
-  transform-style: preserve-3d;
   z-index: 3;
-  will-change: transform;
 }
 
 /* Matte Paper Note Card */
@@ -236,9 +249,6 @@ textarea {
   font-size: 0.9375rem;
   line-height: 1.45;
   transform-origin: center center;
-  transform-style: preserve-3d;
-  backface-visibility: hidden;
-  will-change: transform, box-shadow;
   cursor: grab;
   touch-action: none;
   border: 1px solid var(--note-border);
@@ -247,6 +257,11 @@ textarea {
     linear-gradient(180deg, var(--paper-highlight) 0%, transparent 18px),
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E");
   transition: border-color 140ms ease;
+}
+
+.wereqet-note[data-dragging="true"] {
+  cursor: grabbing;
+  will-change: transform, box-shadow;
 }
 
 .wereqet-note[data-tone="parchment"] {
@@ -274,10 +289,6 @@ textarea {
   --note-border: var(--tone-blush-border);
 }
 
-.wereqet-note[data-dragging="true"] {
-  cursor: grabbing;
-}
-
 .wereqet-note[data-editing="true"] {
   cursor: text;
   user-select: text;
@@ -303,7 +314,7 @@ textarea {
   width: 15px;
   height: 15px;
   border-radius: 9999px;
-  background: radial-gradient(circle at 35% 32%, #e8a484 0%, #b85a3a 58%, #7d361e 100%);
+  background: radial-gradient(circle at 35% 32%, var(--pin-hi) 0%, var(--pin-mid) 58%, var(--pin-lo) 100%);
   box-shadow:
     0 2px 4px rgba(36, 24, 14, 0.36),
     inset 0 1px 1.5px rgba(255, 245, 232, 0.55);
@@ -334,12 +345,23 @@ textarea {
   letter-spacing: 0.02em;
 }
 
-/* Note Text & Checklists */
+/* Note Text, Links & Checklists */
 .wereqet-note-body {
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
   min-height: 22px;
+}
+
+.wereqet-note-link {
+  color: #8f3f24;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.wereqet-note-link:hover {
+  color: #6b2b15;
 }
 
 .wereqet-note-placeholder {
@@ -376,7 +398,7 @@ textarea {
   width: 15px;
   height: 15px;
   margin-top: 3px;
-  accent-color: #b85a3a;
+  accent-color: var(--accent);
   cursor: pointer;
 }
 
@@ -391,12 +413,13 @@ textarea {
   opacity: 0.78;
 }
 
-/* Floating Contextual Strip above Selected Note */
+/* Floating Contextual Strip above/below Selected Note */
 .wereqet-note-toolbar {
   position: absolute;
   bottom: calc(100% + 10px);
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(-50%) scale(var(--inv-zoom));
+  transform-origin: bottom center;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -413,21 +436,39 @@ textarea {
   pointer-events: auto;
 }
 
+.wereqet-note-toolbar[data-side="bottom"] {
+  bottom: auto;
+  top: calc(100% + 10px);
+  transform-origin: top center;
+}
+
 .wereqet-swatch {
-  width: 18px;
-  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  border-radius: 9999px;
+  cursor: pointer;
+}
+
+.wereqet-swatch-dot {
+  display: block;
+  width: 17px;
+  height: 17px;
   border-radius: 9999px;
   border: 1.5px solid rgba(36, 31, 26, 0.24);
-  padding: 0;
-  cursor: pointer;
   transition: transform 120ms ease, border-color 120ms ease;
 }
 
-.wereqet-swatch:hover {
+.wereqet-swatch:hover .wereqet-swatch-dot {
   transform: scale(1.16);
 }
 
-.wereqet-swatch[aria-pressed="true"] {
+.wereqet-swatch[aria-pressed="true"] .wereqet-swatch-dot {
   border-color: var(--ink-primary);
   box-shadow: 0 0 0 2px var(--hud-surface-solid), 0 0 0 3.5px var(--accent);
 }
@@ -459,7 +500,7 @@ textarea {
 
 .wereqet-note-tool-btn[data-danger="true"]:hover {
   color: var(--danger);
-  background: rgba(166, 59, 45, 0.12);
+  background: color-mix(in oklab, var(--danger) 14%, transparent);
 }
 
 /* Cluster Label */
@@ -469,8 +510,9 @@ textarea {
   left: 0;
   width: max-content;
   white-space: nowrap;
-  z-index: 12;
+  z-index: 600;
   pointer-events: auto;
+  transform-origin: bottom left;
 }
 
 .wereqet-cluster-pill {
@@ -489,6 +531,8 @@ textarea {
   font-weight: 500;
   letter-spacing: 0.01em;
   cursor: pointer;
+  transform: scale(var(--inv-zoom));
+  transform-origin: bottom left;
   transition: color 140ms ease, border-color 140ms ease, opacity 140ms ease;
 }
 
@@ -498,7 +542,7 @@ textarea {
 }
 
 .wereqet-cluster-pill[data-empty="true"] {
-  opacity: 0.42;
+  opacity: 0.48;
 }
 
 .wereqet-cluster-pill[data-empty="true"]:hover,
@@ -507,8 +551,8 @@ textarea {
 }
 
 .wereqet-cluster-input {
-  width: 148px;
-  padding: 3px 10px;
+  width: 156px;
+  padding: 4px 10px;
   border-radius: 9999px;
   border: 1.5px solid var(--accent);
   background: var(--hud-surface-solid);
@@ -516,6 +560,8 @@ textarea {
   font-size: 0.75rem;
   font-weight: 500;
   outline: none;
+  transform: scale(var(--inv-zoom));
+  transform-origin: bottom left;
 }
 
 /* Quiet Floating HUD Chrome */
@@ -527,7 +573,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   pointer-events: none;
   z-index: 40;
 }
@@ -544,6 +590,7 @@ textarea {
   border: 1px solid var(--hud-border);
   box-shadow: var(--hud-shadow);
   pointer-events: auto;
+  max-width: 100%;
 }
 
 .wereqet-brand {
@@ -590,6 +637,7 @@ textarea {
   font-size: 0.8125rem;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
   transition: background-color 120ms ease, color 120ms ease;
 }
 
@@ -625,6 +673,27 @@ textarea {
   color: var(--ink-muted);
 }
 
+/* Off-screen recovery pill & multi-select batch bar */
+.wereqet-floating-banner {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 38;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 14px;
+  border-radius: 9999px;
+  background: var(--hud-surface);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--hud-border);
+  box-shadow: var(--hud-shadow);
+  color: var(--ink-primary);
+  font-size: 0.78rem;
+}
+
 /* Bottom Dock */
 .wereqet-hud-bottom {
   position: fixed;
@@ -637,6 +706,7 @@ textarea {
   gap: 8px;
   pointer-events: none;
   z-index: 40;
+  max-width: calc(100vw - 20px);
 }
 
 .wereqet-hint-line {
@@ -722,6 +792,16 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
+}
+
+.wereqet-tooltip-shortcut {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--desk-bg) 18%, transparent);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  opacity: 0.88;
 }
 
 .wereqet-dialog-backdrop {
@@ -738,7 +818,7 @@ textarea {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(92vw, 460px);
+  width: min(92vw, 480px);
   max-height: 85dvh;
   overflow-y: auto;
   padding: 22px 24px;
@@ -749,6 +829,53 @@ textarea {
   color: var(--ink-primary);
   z-index: 95;
   outline: none;
+}
+
+.wereqet-search-input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--hud-border);
+  background: var(--desk-bg);
+  color: var(--ink-primary);
+  font-size: 0.875rem;
+  outline: none;
+  margin-top: 10px;
+}
+
+.wereqet-search-input:focus {
+  border-color: var(--accent);
+}
+
+.wereqet-search-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wereqet-search-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-primary);
+  text-align: left;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.wereqet-search-item:hover,
+.wereqet-search-item[data-active="true"] {
+  background: var(--hud-hover);
 }
 
 .wereqet-toast-region {
@@ -785,14 +912,26 @@ textarea {
 /* Coarse pointer touch targets >= 44x44px */
 @media (pointer: coarse) {
   .wereqet-hud-btn,
-  .wereqet-note-tool-btn {
+  .wereqet-note-tool-btn,
+  .wereqet-swatch {
     min-width: 44px;
     min-height: 44px;
   }
 
-  .wereqet-swatch {
-    width: 26px;
-    height: 26px;
+  .wereqet-swatch-dot {
+    width: 22px;
+    height: 22px;
+  }
+
+  .wereqet-check-box {
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+  }
+
+  .wereqet-cluster-pill {
+    min-height: 36px;
+    padding: 6px 13px;
   }
 
   .wereqet-hint-line {
@@ -801,16 +940,39 @@ textarea {
 }
 
 @media (max-width: 680px) {
-  .wereqet-brand-text {
-    display: none;
-  }
-  .wereqet-hint-line {
+  .wereqet-brand-text,
+  .wereqet-hint-line,
+  .wereqet-btn-label-sm {
     display: none;
   }
   .wereqet-hud-top {
     top: 10px;
     left: 10px;
     right: 10px;
+    gap: 6px;
+  }
+  .wereqet-hud-pill {
+    padding: 4px 6px;
+    gap: 2px;
+  }
+  .wereqet-hud-bottom .wereqet-hud-pill {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .wereqet-hud-bottom .wereqet-hud-pill::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (max-width: 460px) {
+  .wereqet-brand-am {
+    display: none;
+  }
+  .wereqet-brand {
+    padding: 0 4px;
+  }
+  .wereqet-hud-sep {
+    margin: 0 1px;
   }
 }
 
@@ -844,12 +1006,13 @@ textarea {
   .wereqet-dialog,
   .wereqet-toast,
   .wereqet-cluster-pill,
-  .wereqet-note-toolbar {
+  .wereqet-note-toolbar,
+  .wereqet-floating-banner {
     border: 1.5px solid CanvasText;
     box-shadow: none !important;
   }
 
-  .wereqet-swatch {
+  .wereqet-swatch-dot {
     forced-color-adjust: none;
     border: 2px solid ButtonText;
   }

@@ -6,6 +6,10 @@ export type PaperTone =
   | "slate"
   | "blush";
 
+export const BOARD_NAME_MAX_LENGTH = 48;
+export const CLUSTER_LABEL_MAX_LENGTH = 48;
+export const NOTE_TEXT_MAX_LENGTH = 4000;
+
 export interface ToneInfo {
   id: PaperTone;
   label: string;
@@ -113,4 +117,34 @@ export function createId(prefix = "n"): string {
 
 export function randomOrganicAngle(): number {
   return Number(((Math.random() - 0.5) * 3.0).toFixed(2));
+}
+
+/**
+ * Normalizes note zOrder values into compact 1..N integers so stacking order
+ * never grows unboundedly or collides with overlay tiers.
+ */
+export function normalizeZOrders(notes: Note[]): Note[] {
+  const ordered = notes
+    .map((n, index) => ({ id: n.id, zOrder: n.zOrder, index }))
+    .sort((a, b) => a.zOrder - b.zOrder || a.index - b.index);
+  const rankMap = new Map<string, number>();
+  for (let i = 0; i < ordered.length; i++) {
+    rankMap.set(ordered[i].id, i + 1);
+  }
+  return notes.map((n) => {
+    const nextZ = rankMap.get(n.id) ?? 1;
+    return n.zOrder === nextZ ? n : { ...n, zOrder: nextZ };
+  });
+}
+
+/** Preserves Unicode letters/numbers (including Amharic) while stripping filesystem-unsafe characters. */
+export function sanitizeFilenameSegment(name: string, fallback = "board"): string {
+  const cleaned = name
+    .trim()
+    .replace(/[/\\?%*:|"<>]+/g, "-")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 48);
+  return cleaned || fallback;
 }

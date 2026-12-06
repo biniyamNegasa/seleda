@@ -16,17 +16,25 @@ interface ShortcutsDialogProps {
 
 const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ["N"], label: "New paper note at center (or double-click desk)" },
+  { keys: ["Cmd/Ctrl", "K"], label: "Quick jump / search notes & clusters" },
+  { keys: ["Cmd/Ctrl", "Z"], label: "Undo (add Shift to Redo)" },
   { keys: ["B"], label: "Toggle ambient Breeze mode" },
   { keys: ["G"], label: "Sweep a Wind Gust across unpinned notes" },
   { keys: ["Shift", "Drag desk"], label: "Sweep a directional Wind Gust" },
   { keys: ["Alt", "Drag note"], label: "Peel a single note free from a cluster" },
+  { keys: ["Shift", "Click"], label: "Multi-select notes (or drag empty desk with Cmd/Ctrl)" },
+  { keys: ["Cmd/Ctrl", "V"], label: "Paste text onto desk as a new note" },
   { keys: ["D"], label: "Toggle Daylight / Night lamp theme" },
   { keys: ["M"], label: "Toggle procedural paper & magnet sound" },
   { keys: ["0"], label: "Reset view / fit notes on desk" },
-  { keys: ["+", "−"], label: "Zoom in or out (or scroll wheel)" },
-  { keys: ["←", "↑", "→", "↓"], label: "Nudge selected note (Shift for larger step)" },
-  { keys: ["Enter"], label: "Edit selected note" },
-  { keys: ["Del"], label: "Delete selected note (with Undo)" },
+  { keys: ["+", "−"], label: "Zoom in or out (or scroll / pinch)" },
+  { keys: ["←", "↑", "→", "↓"], label: "Nudge selected note(s) (Shift for larger step)" },
+  { keys: ["Enter", "F2"], label: "Edit selected note (Cmd/Ctrl+Enter to finish)" },
+  { keys: ["P"], label: "Pin or unpin selected note" },
+  { keys: ["E"], label: "Peel selected note free from its cluster" },
+  { keys: ["Cmd/Ctrl", "D"], label: "Duplicate selected note" },
+  { keys: ["Del", "⌫"], label: "Delete selected note(s) (with Undo)" },
+  { keys: ["?"], label: "Toggle this Desk Guide & Shortcuts dialog" },
   { keys: ["Esc"], label: "Finish editing, deselect, or close panel" },
 ];
 
@@ -132,7 +140,7 @@ export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
           }}
         >
           Tip: Start any line with <code style={{ fontFamily: "var(--font-mono)" }}>- [ ] </code> to
-          create an interactive checklist item. Everything auto-saves locally in your browser.
+          create an interactive checklist item (pressing Enter auto-continues). Everything auto-saves locally in your browser.
         </p>
       </DialogContent>
     </Dialog>

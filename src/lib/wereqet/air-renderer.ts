@@ -1,5 +1,5 @@
-import type { AirEffect, MagneticCandidate } from "./physics";
-import type { Camera } from "./types";
+import { SNAP_CAPTURE_RADIUS, type AirEffect, type MagneticCandidate } from "./physics.ts";
+import type { Camera } from "./types.ts";
 
 export interface GustGesturePreview {
   startX: number;
@@ -36,7 +36,7 @@ export function renderAirLayer(
   // 1. Pre-snap magnetic field arcs & edge ticks
   if (cue) {
     const s = cue.strength;
-    const isSnapReady = cue.gap <= 28;
+    const isSnapReady = cue.gap <= SNAP_CAPTURE_RADIUS;
     const alpha = 0.22 + s * (isSnapReady ? 0.62 : 0.36);
 
     ctx.save();
