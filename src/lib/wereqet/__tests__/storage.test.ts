@@ -51,6 +51,8 @@ test("share URL round-trip preserves zOrder, cluster labels, and avoids stacking
     clusters: {
       c1: { id: "c1", label: "Ideas" },
     },
+    connectors: [],
+    strokes: [],
     notes: [
       {
         id: "n1",
@@ -109,6 +111,8 @@ test("formatBoardMarkdown groups clusters and keeps checklists intact", () => {
     updatedAt: 1,
     camera: { x: 0, y: 0, zoom: 1 },
     clusters: { c1: { id: "c1", label: "Launch" } },
+    connectors: [],
+    strokes: [],
     notes: [
       {
         id: "n1",
@@ -149,4 +153,82 @@ test("formatBoardMarkdown groups clusters and keeps checklists intact", () => {
 test("sanitizeFilenameSegment preserves Amharic text while removing unsafe characters", () => {
   assert.equal(sanitizeFilenameSegment("ወረቀት / ማስታወሻ"), "ወረቀት-ማስታወሻ");
   assert.equal(sanitizeFilenameSegment("///"), "board");
+});
+
+test("v2 share URL round-trip preserves connectors, ink strokes, custom widths, and collapsed stacks", async () => {
+  const board: Board = {
+    id: "b_v2",
+    name: "Architecture",
+    updatedAt: 5000,
+    camera: { x: 0, y: 0, zoom: 1 },
+    clusters: {
+      c1: { id: "c1", label: "Core Stack", collapsed: true },
+    },
+    notes: [
+      {
+        id: "n1",
+        text: "API Gateway",
+        x: 0,
+        y: 0,
+        width: 420,
+        angle: 0.4,
+        tone: "parchment",
+        pinned: false,
+        clusterId: "c1",
+        zOrder: 1,
+        createdAt: 1,
+      },
+      {
+        id: "n2",
+        text: "Worker Pool",
+        x: 450,
+        y: 20,
+        width: 310,
+        angle: -0.3,
+        tone: "sage",
+        pinned: true,
+        clusterId: "c1",
+        zOrder: 2,
+        createdAt: 2,
+      },
+    ],
+    connectors: [
+      {
+        id: "conn1",
+        fromId: "n1",
+        toId: "n2",
+        label: "dispatches",
+        color: "accent",
+      },
+    ],
+    strokes: [
+      {
+        id: "st1",
+        color: "sage",
+        width: 2.6,
+        points: [
+          [10, 20],
+          [45, 50],
+          [90, 35],
+        ],
+      },
+    ],
+  };
+
+  const { url } = await encodeBoardToShareUrl(board, "https://wereqet.app/");
+  const decoded = await decodeBoardFromHash(url.slice(url.indexOf("#")));
+  assert.ok(decoded);
+  assert.equal(decoded.notes[0].width, 420);
+  assert.equal(decoded.notes[1].width, 310);
+  assert.equal(decoded.clusters.c1?.collapsed, true);
+  assert.equal(decoded.connectors.length, 1);
+  assert.equal(decoded.connectors[0].label, "dispatches");
+  assert.equal(decoded.connectors[0].color, "accent");
+  assert.equal(decoded.strokes.length, 1);
+  assert.equal(decoded.strokes[0].color, "sage");
+  assert.equal(decoded.strokes[0].points.length, 3);
+
+  const md = formatBoardMarkdown(decoded);
+  assert.match(md, /## Connections/);
+  assert.match(md, /dispatches/);
 });

@@ -6,9 +6,16 @@ export type PaperTone =
   | "slate"
   | "blush";
 
+export type InkColor = "ink" | "accent" | "sage" | "slate";
+
 export const BOARD_NAME_MAX_LENGTH = 48;
 export const CLUSTER_LABEL_MAX_LENGTH = 48;
+export const CONNECTOR_LABEL_MAX_LENGTH = 48;
 export const NOTE_TEXT_MAX_LENGTH = 4000;
+export const NOTE_MIN_WIDTH = 210;
+export const NOTE_DEFAULT_WIDTH = 236;
+export const DIAGRAM_DEFAULT_WIDTH = 380;
+export const NOTE_MAX_WIDTH = 680;
 
 export interface ToneInfo {
   id: PaperTone;
@@ -67,6 +74,24 @@ export const PAPER_TONE_MAP: Record<PaperTone, ToneInfo> = Object.fromEntries(
   PAPER_TONES.map((t) => [t.id, t]),
 ) as Record<PaperTone, ToneInfo>;
 
+export interface InkPaletteInfo {
+  id: InkColor;
+  label: string;
+  dayStroke: string;
+  nightStroke: string;
+}
+
+export const INK_COLORS: readonly InkPaletteInfo[] = [
+  { id: "ink", label: "Espresso Ink", dayStroke: "#241f1a", nightStroke: "#efe7d9" },
+  { id: "accent", label: "Terracotta", dayStroke: "#b85a3a", nightStroke: "#e08b63" },
+  { id: "sage", label: "Forest Sage", dayStroke: "#3e6b3a", nightStroke: "#8ebd87" },
+  { id: "slate", label: "Drafting Slate", dayStroke: "#395c80", nightStroke: "#8cb4db" },
+] as const;
+
+export const INK_COLOR_MAP: Record<InkColor, InkPaletteInfo> = Object.fromEntries(
+  INK_COLORS.map((c) => [c.id, c]),
+) as Record<InkColor, InkPaletteInfo>;
+
 export interface Note {
   id: string;
   text: string;
@@ -85,6 +110,22 @@ export interface Note {
 export interface ClusterMeta {
   id: string;
   label: string;
+  collapsed?: boolean;
+}
+
+export interface Connector {
+  id: string;
+  fromId: string;
+  toId: string;
+  label?: string;
+  color?: "ink" | "accent";
+}
+
+export interface InkStroke {
+  id: string;
+  points: Array<[number, number]>;
+  color: InkColor;
+  width: number;
 }
 
 export interface Camera {
@@ -99,6 +140,8 @@ export interface Board {
   updatedAt: number;
   notes: Note[];
   clusters: Record<string, ClusterMeta>;
+  connectors: Connector[];
+  strokes: InkStroke[];
   camera: Camera;
 }
 
@@ -119,10 +162,6 @@ export function randomOrganicAngle(): number {
   return Number(((Math.random() - 0.5) * 3.0).toFixed(2));
 }
 
-/**
- * Normalizes note zOrder values into compact 1..N integers so stacking order
- * never grows unboundedly or collides with overlay tiers.
- */
 export function normalizeZOrders(notes: Note[]): Note[] {
   const ordered = notes
     .map((n, index) => ({ id: n.id, zOrder: n.zOrder, index }))
@@ -137,7 +176,6 @@ export function normalizeZOrders(notes: Note[]): Note[] {
   });
 }
 
-/** Preserves Unicode letters/numbers (including Amharic) while stripping filesystem-unsafe characters. */
 export function sanitizeFilenameSegment(name: string, fallback = "board"): string {
   const cleaned = name
     .trim()

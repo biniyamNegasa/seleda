@@ -16,6 +16,7 @@ interface ShortcutsDialogProps {
 
 const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ["N"], label: "New paper note at center (or double-click desk)" },
+  { keys: ["I"], label: "Toggle freehand desk Ink Pen (and Eraser)" },
   { keys: ["G"], label: "Group loose notes by paper color (existing clusters stay intact)" },
   { keys: ["Cmd/Ctrl", "K"], label: "Quick jump / search notes & clusters (or /)" },
   { keys: ["Cmd/Ctrl", "Z"], label: "Undo (add Shift or Ctrl+Y to Redo)" },
@@ -33,7 +34,7 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ["Cmd/Ctrl", "D"], label: "Duplicate selected note" },
   { keys: ["Del", "⌫"], label: "Delete selected note(s) (with Undo)" },
   { keys: ["?"], label: "Toggle this Desk Guide & Shortcuts dialog" },
-  { keys: ["Esc"], label: "Finish editing, deselect, or close panel" },
+  { keys: ["Esc"], label: "Finish editing, exit Ink mode, deselect, or close panel" },
 ];
 
 export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {

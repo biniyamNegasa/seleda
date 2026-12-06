@@ -13,20 +13,31 @@ import {
   ToolbarButton,
   ToolbarSeparator,
 } from "@ui-sdk/react/toolbar";
+import { Toggle } from "@ui-sdk/react/toggle";
 import {
   Tooltip,
   TooltipContent,
   TooltipShortcut,
   TooltipTrigger,
 } from "@ui-sdk/react/tooltip";
-import type { Board } from "../lib/wereqet/types";
+import { DESK_TEMPLATES, type TemplateId } from "../lib/wereqet/templates";
+import {
+  INK_COLORS,
+  type Board,
+  type InkColor,
+} from "../lib/wereqet/types";
 import { BoardSwitcher } from "./board-switcher";
+
+export type InkToolMode = "off" | "pen" | "eraser";
 
 interface HudBarProps {
   boards: Board[];
   activeBoard: Board;
   muted: boolean;
   zoom: number;
+  inkMode: InkToolMode;
+  inkColor: InkColor;
+  strokeCount: number;
   onSelectBoard: (boardId: string) => void;
   onCreateBoard: () => void;
   onDuplicateBoard: () => void;
@@ -34,6 +45,10 @@ interface HudBarProps {
   onDeleteBoard: (boardId: string) => void;
   onResetStarter: () => void;
   onAddNote: () => void;
+  onInsertTemplate: (templateId: TemplateId) => void;
+  onSetInkMode: (mode: InkToolMode) => void;
+  onSetInkColor: (color: InkColor) => void;
+  onClearInk: () => void;
   onGroupByColor: () => void;
   onToggleTheme: () => void;
   onToggleMute: () => void;
@@ -81,6 +96,9 @@ export function HudBar({
   activeBoard,
   muted,
   zoom,
+  inkMode,
+  inkColor,
+  strokeCount,
   onSelectBoard,
   onCreateBoard,
   onDuplicateBoard,
@@ -88,6 +106,10 @@ export function HudBar({
   onDeleteBoard,
   onResetStarter,
   onAddNote,
+  onInsertTemplate,
+  onSetInkMode,
+  onSetInkColor,
+  onClearInk,
   onGroupByColor,
   onToggleTheme,
   onToggleMute,
@@ -253,7 +275,6 @@ export function HudBar({
 
           <span className="wereqet-hud-sep" aria-hidden="true" />
 
-          {/* Two-state Theme Toggle with pure-CSS icon & accessible text branching */}
           <HudTooltip label="Daylight / Night lamp" shortcut="D">
             <button
               type="button"
@@ -374,8 +395,74 @@ export function HudBar({
         </div>
       </header>
 
-      {/* Bottom-Center Quiet Dock using @ui-sdk/react Toolbar */}
+      {/* Bottom-Center Quiet Dock */}
       <div className="wereqet-hud-bottom">
+        {/* Contextual Ink Pen Controls — visible only while drawing/erasing */}
+        {inkMode !== "off" ? (
+          <div
+            className="wereqet-hud-pill"
+            role="toolbar"
+            aria-label="Ink pen controls"
+          >
+            {INK_COLORS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className="wereqet-swatch"
+                aria-label={c.label}
+                aria-pressed={inkMode === "pen" && inkColor === c.id}
+                onClick={() => {
+                  onSetInkColor(c.id);
+                  onSetInkMode("pen");
+                }}
+              >
+                <span
+                  className="wereqet-swatch-dot"
+                  style={{ backgroundColor: c.dayStroke }}
+                  aria-hidden="true"
+                />
+              </button>
+            ))}
+
+            <span className="wereqet-hud-sep" aria-hidden="true" />
+
+            <button
+              type="button"
+              className="wereqet-hud-btn"
+              style={{ minHeight: "28px", padding: "0 9px", fontSize: "0.75rem" }}
+              aria-pressed={inkMode === "eraser"}
+              onClick={() => onSetInkMode(inkMode === "eraser" ? "pen" : "eraser")}
+            >
+              Eraser
+            </button>
+
+            {strokeCount > 0 ? (
+              <button
+                type="button"
+                className="wereqet-hud-btn"
+                style={{
+                  minHeight: "28px",
+                  padding: "0 9px",
+                  fontSize: "0.75rem",
+                  color: "var(--danger)",
+                }}
+                onClick={onClearInk}
+              >
+                Clear
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              className="wereqet-hud-btn"
+              style={{ minHeight: "28px", padding: "0 9px", fontSize: "0.75rem" }}
+              onClick={() => onSetInkMode("off")}
+            >
+              Done
+            </button>
+          </div>
+        ) : null}
+
         <Toolbar
           className="wereqet-hud-pill"
           aria-label="Desk actions"
@@ -404,7 +491,76 @@ export function HudBar({
             </ToolbarButton>
           </HudTooltip>
 
+          {/* Templates Menu (Pele Diagrams + Starter Clusters) */}
+          <Menu>
+            <MenuTrigger
+              className="wereqet-hud-btn"
+              aria-label="Insert diagram or note template"
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="2" y="8" width="6" height="8" rx="1.5" />
+                <rect x="16" y="3" width="6" height="6" rx="1.5" />
+                <rect x="16" y="15" width="6" height="6" rx="1.5" />
+                <path d="M8 12h4v-6h4" />
+                <path d="M12 12v6h4" />
+              </svg>
+              <span className="wereqet-btn-label-sm">Templates</span>
+            </MenuTrigger>
+
+            <MenuContent className="wereqet-menu" side="top" align="center" sideOffset={10}>
+              {DESK_TEMPLATES.map((tpl) => (
+                <MenuItem
+                  key={tpl.id}
+                  className="wereqet-menu-item"
+                  onSelect={() => onInsertTemplate(tpl.id)}
+                >
+                  <span style={{ display: "flex", flexDirection: "column", gap: "1px" }}>
+                    <span>{tpl.label}</span>
+                    <span style={{ fontSize: "0.7rem", color: "var(--ink-muted)" }}>
+                      {tpl.description}
+                    </span>
+                  </span>
+                  <span className="wereqet-mono-tag">{tpl.badge}</span>
+                </MenuItem>
+              ))}
+            </MenuContent>
+          </Menu>
+
           <ToolbarSeparator className="wereqet-hud-sep" />
+
+          <HudTooltip label="Desk ink pen" shortcut="I" side="top">
+            <Toggle
+              className="wereqet-hud-btn"
+              pressed={inkMode !== "off"}
+              onPressedChange={(next) => onSetInkMode(next ? "pen" : "off")}
+              aria-label="Desk ink pen"
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+              </svg>
+              <span className="wereqet-btn-label-sm">Ink</span>
+            </Toggle>
+          </HudTooltip>
 
           <HudTooltip label="Group loose notes by color" shortcut="G" side="top">
             <ToolbarButton
@@ -494,9 +650,9 @@ export function HudBar({
         </Toolbar>
 
         <div className="wereqet-hint-line" aria-hidden="true">
-          Double-click desk to write · Flick or stack to stick ·{" "}
-          <kbd className="wereqet-kbd">Alt</kbd>+drag to peel ·{" "}
-          <kbd className="wereqet-kbd">G</kbd> to group by color
+          Double-click desk to write · Drag edge dot to link ·{" "}
+          <kbd className="wereqet-kbd">I</kbd> ink pen ·{" "}
+          <kbd className="wereqet-kbd">G</kbd> group loose notes
         </div>
       </div>
     </>

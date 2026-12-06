@@ -12,6 +12,11 @@ import {
   TooltipTrigger,
 } from "@ui-sdk/react/tooltip";
 import {
+  noteHasPeleDiagram,
+  parseNoteSegments,
+  renderPeleDiagram,
+} from "../lib/wereqet/pele";
+import {
   PAPER_TONES,
   type Note,
   type PaperTone,
@@ -25,8 +30,17 @@ interface NoteCardProps {
   editing: boolean;
   dragging: boolean;
   isClustered: boolean;
+  /** Number of total cards in this stack when collapsed as the stack's lead card (0 = not collapsed) */
+  collapsedStackCount?: number;
+  /** True when hidden underneath a collapsed cluster stack */
+  hiddenInStack?: boolean;
+  /** True when currently targeted by an active elastic connector drag */
+  connectTarget?: boolean;
   registerElement: (id: string, el: HTMLElement | null) => void;
   onPointerDown: (noteId: string, event: React.PointerEvent<HTMLElement>) => void;
+  onStartResize: (noteId: string, event: React.PointerEvent<HTMLElement>) => void;
+  onStartConnect: (noteId: string, event: React.PointerEvent<HTMLElement>) => void;
+  onExpandStack?: (clusterId: string) => void;
   onSelect: (noteId: string) => void;
   onStartEdit: (noteId: string) => void;
   onStopEdit: (noteId: string) => void;
@@ -68,25 +82,23 @@ function renderInlineTextWithLinks(text: string): React.ReactNode {
   });
 }
 
-function renderNoteLines(
+function renderPlainTextBlock(
   text: string,
+  startLine: number,
   noteId: string,
   onToggleCheckbox: (lineIndex: number) => void,
 ) {
-  if (!text.trim()) {
-    return <span className="wereqet-note-placeholder">Write a thought...</span>;
-  }
-
   const lines = text.split("\n");
-  return lines.map((line, index) => {
+  return lines.map((line, offset) => {
+    const lineIndex = startLine + offset;
     const match = CHECK_LINE_RE.exec(line);
     if (match) {
       const checked = match[2].toLowerCase() === "x";
       const label = match[4];
-      const checkId = `chk_${noteId}_${index}`;
+      const checkId = `chk_${noteId}_${lineIndex}`;
       return (
         <div
-          key={index}
+          key={lineIndex}
           className="wereqet-check-row"
           onPointerDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
@@ -96,8 +108,8 @@ function renderNoteLines(
             type="checkbox"
             className="wereqet-check-box"
             checked={checked}
-            onChange={() => onToggleCheckbox(index)}
-            aria-label={label || `Checklist item ${index + 1}`}
+            onChange={() => onToggleCheckbox(lineIndex)}
+            aria-label={label || `Checklist item ${lineIndex + 1}`}
           />
           <label
             htmlFor={checkId}
@@ -112,12 +124,41 @@ function renderNoteLines(
     }
 
     return (
-      <div key={index}>
+      <div key={lineIndex}>
         {line.length > 0 ? renderInlineTextWithLinks(line) : "\u00A0"}
       </div>
     );
   });
 }
+
+const PeleDiagramBlock = React.memo(function PeleDiagramBlock({
+  code,
+  idPrefix,
+}: {
+  code: string;
+  idPrefix: string;
+}) {
+  const rendered = React.useMemo(
+    () => renderPeleDiagram(code, idPrefix),
+    [code, idPrefix],
+  );
+
+  if (!rendered.ok) {
+    return (
+      <div className="wereqet-pele-error" role="status">
+        Diagram syntax: {rendered.error}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="wereqet-pele-diagram"
+      aria-label={`${rendered.type} diagram`}
+      dangerouslySetInnerHTML={{ __html: rendered.svg }}
+    />
+  );
+});
 
 function NoteToolTip({
   label,
@@ -146,8 +187,14 @@ export const NoteCard = React.memo(function NoteCard({
   editing,
   dragging,
   isClustered,
+  collapsedStackCount = 0,
+  hiddenInStack = false,
+  connectTarget = false,
   registerElement,
   onPointerDown,
+  onStartResize,
+  onStartConnect,
+  onExpandStack,
   onSelect,
   onStartEdit,
   onStopEdit,
@@ -170,7 +217,17 @@ export const NoteCard = React.memo(function NoteCard({
     [note.id, registerElement],
   );
 
-  // Auto-focus & auto-grow textarea when entering edit mode (deferred 1 frame so 'N' never leaks in)
+  const segments = React.useMemo(() => parseNoteSegments(note.text), [note.text]);
+  const hasDiagram = React.useMemo(
+    () => segments.some((s) => s.kind === "diagram"),
+    [segments],
+  );
+  const diagramBlocks = React.useMemo(
+    () => segments.filter((s) => s.kind === "diagram"),
+    [segments],
+  );
+
+  // Auto-focus & auto-grow textarea when entering edit mode
   React.useEffect(() => {
     if (!editing) return;
     const raf = window.requestAnimationFrame(() => {
@@ -191,7 +248,7 @@ export const NoteCard = React.memo(function NoteCard({
       ta.style.height = "auto";
       ta.style.height = `${Math.max(44, ta.scrollHeight)}px`;
     }
-  }, [editing, note.text]);
+  }, [editing, note.text, note.width]);
 
   const handleToggleCheckbox = React.useCallback(
     (lineIndex: number) => {
@@ -230,13 +287,27 @@ export const NoteCard = React.memo(function NoteCard({
     }
   }, [editing, note.id, note.text, onChangeText, onStartEdit]);
 
+  const handleInsertDiagram = React.useCallback(() => {
+    const trimmed = note.text;
+    const snippet = "```mermaid\nflowchart LR\n  A[Start] --> B[Next]\n```";
+    const nextText = trimmed.trim().length === 0 ? snippet : `${trimmed}\n\n${snippet}`;
+    onChangeText(note.id, nextText);
+    if (!editing) {
+      onStartEdit(note.id);
+    }
+  }, [editing, note.id, note.text, onChangeText, onStartEdit]);
+
   const handleArticleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (editing) return;
     if (e.target !== articleRef.current) return;
 
     if (e.key === "Enter" || e.key === "F2") {
       e.preventDefault();
-      onStartEdit(note.id);
+      if (collapsedStackCount > 1 && note.clusterId && onExpandStack) {
+        onExpandStack(note.clusterId);
+      } else {
+        onStartEdit(note.id);
+      }
       return;
     }
 
@@ -298,7 +369,6 @@ export const NoteCard = React.memo(function NoteCard({
       return;
     }
 
-    // Auto-continue `- [ ] ` checklists on Enter
     if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
       const ta = e.currentTarget;
       const start = ta.selectionStart;
@@ -312,7 +382,6 @@ export const NoteCard = React.memo(function NoteCard({
           e.preventDefault();
           const hasContent = match[4].trim().length > 0;
           if (!hasContent) {
-            // Empty checklist item: exit checklist on Enter
             const nextValue = value.slice(0, lineStart) + value.slice(end);
             onChangeText(note.id, nextValue);
             window.requestAnimationFrame(() => {
@@ -334,7 +403,6 @@ export const NoteCard = React.memo(function NoteCard({
     }
   };
 
-  // Prevent toolbar clicks from blurring textarea before click handlers run
   const preventToolbarBlur = (e: React.PointerEvent | React.MouseEvent) => {
     e.stopPropagation();
     if (editing) {
@@ -345,6 +413,7 @@ export const NoteCard = React.memo(function NoteCard({
   const firstLine = note.text.split("\n")[0]?.trim() || "Empty note";
   const accessibleName = firstLine.length > 48 ? `${firstLine.slice(0, 48)}…` : firstLine;
   const tooltipSide = toolbarSide === "bottom" ? "bottom" : "top";
+  const isDiagramCode = hasDiagram || noteHasPeleDiagram(note.text);
 
   return (
     <article
@@ -360,24 +429,39 @@ export const NoteCard = React.memo(function NoteCard({
       data-editing={editing ? "true" : "false"}
       data-dragging={dragging ? "true" : "false"}
       data-pinned={note.pinned ? "true" : "false"}
-      tabIndex={0}
-      aria-label={`Paper note: ${accessibleName}`}
+      data-has-diagram={isDiagramCode ? "true" : "false"}
+      data-stack-lead={collapsedStackCount > 1 ? "true" : "false"}
+      data-hidden-stack={hiddenInStack ? "true" : "false"}
+      data-connect-target={connectTarget ? "true" : "false"}
+      tabIndex={hiddenInStack ? -1 : 0}
+      aria-hidden={hiddenInStack ? "true" : undefined}
+      aria-label={
+        collapsedStackCount > 1
+          ? `Collapsed paper stack (${collapsedStackCount} sheets): ${accessibleName}`
+          : `Paper note: ${accessibleName}`
+      }
       onPointerDown={(e) => {
-        if (editing) return;
+        if (editing || hiddenInStack) return;
         onPointerDown(note.id, e);
       }}
       onFocus={() => {
-        if (!selected) onSelect(note.id);
+        if (!selected && !hiddenInStack) onSelect(note.id);
       }}
       onDoubleClick={(e) => {
+        if (hiddenInStack) return;
         e.stopPropagation();
-        onStartEdit(note.id);
+        if (collapsedStackCount > 1 && note.clusterId && onExpandStack) {
+          onExpandStack(note.clusterId);
+        } else {
+          onStartEdit(note.id);
+        }
       }}
       onKeyDown={handleArticleKeyDown}
     >
       {note.pinned ? <span className="wereqet-pinhead" aria-hidden="true" /> : null}
 
-      {showToolbar && !dragging ? (
+      {/* Floating contextual toolbar */}
+      {showToolbar && !dragging && !hiddenInStack ? (
         <Toolbar
           className="wereqet-note-toolbar"
           data-side={toolbarSide}
@@ -457,6 +541,24 @@ export const NoteCard = React.memo(function NoteCard({
             </ToolbarButton>
           </NoteToolTip>
 
+          {!isDiagramCode ? (
+            <NoteToolTip label="Insert Pele diagram" side={tooltipSide}>
+              <ToolbarButton
+                className="wereqet-note-tool-btn"
+                aria-label="Insert Pele diagram"
+                onClick={handleInsertDiagram}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="2" y="8" width="6" height="8" rx="1.5" />
+                  <rect x="16" y="3" width="6" height="6" rx="1.5" />
+                  <rect x="16" y="15" width="6" height="6" rx="1.5" />
+                  <path d="M8 12h4v-6h4" />
+                  <path d="M12 12v6h4" />
+                </svg>
+              </ToolbarButton>
+            </NoteToolTip>
+          ) : null}
+
           {isClustered ? (
             <NoteToolTip label="Peel free (E or Alt+drag)" side={tooltipSide}>
               <ToolbarButton
@@ -504,21 +606,109 @@ export const NoteCard = React.memo(function NoteCard({
         </Toolbar>
       ) : null}
 
-      {editing ? (
-        <textarea
-          ref={textareaRef}
-          className="wereqet-note-textarea"
-          value={note.text}
-          aria-label="Edit paper note text"
-          placeholder="Write a thought... (use - [ ] for checklists)"
-          onChange={(e) => onChangeText(note.id, e.target.value)}
-          onBlur={() => onStopEdit(note.id)}
-          onPointerDown={(e) => e.stopPropagation()}
-          onKeyDown={handleTextareaKeyDown}
+      {/* Elastic Connector drag port (drag from right edge dot to link another note) */}
+      {!editing && !dragging && !hiddenInStack ? (
+        <button
+          type="button"
+          className="wereqet-connect-handle"
+          aria-label="Drag to connect this note to another note"
+          title="Drag to link another note"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onStartConnect(note.id, e);
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
         />
+      ) : null}
+
+      {/* Drag-to-resize right edge handle */}
+      {!dragging && !hiddenInStack ? (
+        <div
+          className="wereqet-resize-handle"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Drag to resize note width"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onStartResize(note.id, e);
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+        />
+      ) : null}
+
+      {editing ? (
+        <div className="wereqet-note-editor">
+          {/* Live stacked Pele SVG preview updating synchronously on every keystroke */}
+          {diagramBlocks.length > 0 ? (
+            <div
+              className="wereqet-pele-live-preview"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {diagramBlocks.map((seg) =>
+                seg.kind === "diagram" ? (
+                  <PeleDiagramBlock
+                    key={seg.key}
+                    code={seg.code}
+                    idPrefix={`pele_${note.id}_live_${seg.key}`}
+                  />
+                ) : null,
+              )}
+            </div>
+          ) : null}
+
+          <textarea
+            ref={textareaRef}
+            className="wereqet-note-textarea"
+            data-code={isDiagramCode ? "true" : "false"}
+            value={note.text}
+            aria-label="Edit paper note text"
+            placeholder="Write a thought… (- [ ] for checklists, ```mermaid for diagrams)"
+            onChange={(e) => onChangeText(note.id, e.target.value)}
+            onBlur={() => onStopEdit(note.id)}
+            onPointerDown={(e) => e.stopPropagation()}
+            onKeyDown={handleTextareaKeyDown}
+          />
+        </div>
       ) : (
         <div className="wereqet-note-body">
-          {renderNoteLines(note.text, note.id, handleToggleCheckbox)}
+          {!note.text.trim() ? (
+            <span className="wereqet-note-placeholder">Write a thought...</span>
+          ) : (
+            segments.map((seg, idx) =>
+              seg.kind === "diagram" ? (
+                <PeleDiagramBlock
+                  key={seg.key}
+                  code={seg.code}
+                  idPrefix={`pele_${note.id}_${seg.key}`}
+                />
+              ) : (
+                <React.Fragment key={`t_${idx}`}>
+                  {renderPlainTextBlock(
+                    seg.text,
+                    seg.startLine,
+                    note.id,
+                    handleToggleCheckbox,
+                  )}
+                </React.Fragment>
+              ),
+            )
+          )}
+
+          {collapsedStackCount > 1 && note.clusterId && onExpandStack ? (
+            <button
+              type="button"
+              className="wereqet-stack-badge"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onExpandStack(note.clusterId!);
+              }}
+            >
+              <span>{collapsedStackCount} sheets stacked</span>
+              <span aria-hidden="true">↗</span>
+            </button>
+          ) : null}
+
           {note.flickCue ? (
             <div className="wereqet-flick-cue" aria-hidden="true">
               <span>Flick &amp; release</span>

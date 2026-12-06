@@ -2,13 +2,21 @@ import { createStarterBoard } from "./starter.ts";
 import {
   BOARD_NAME_MAX_LENGTH,
   CLUSTER_LABEL_MAX_LENGTH,
+  CONNECTOR_LABEL_MAX_LENGTH,
   createId,
+  INK_COLOR_MAP,
   normalizeZOrders,
+  NOTE_DEFAULT_WIDTH,
+  NOTE_MAX_WIDTH,
+  NOTE_MIN_WIDTH,
   NOTE_TEXT_MAX_LENGTH,
   PAPER_TONE_MAP,
   sanitizeFilenameSegment,
   type Board,
   type ClusterMeta,
+  type Connector,
+  type InkColor,
+  type InkStroke,
   type Note,
   type PaperTone,
   type WorkspaceStore,
@@ -18,6 +26,9 @@ const WORKSPACE_STORAGE_KEY = "wereqet-boards-v1";
 const SHARE_HASH_PREFIX = "#b=";
 const MAX_IMPORT_NOTES = 500;
 const MAX_IMPORT_CLUSTERS = 250;
+const MAX_IMPORT_CONNECTORS = 400;
+const MAX_IMPORT_STROKES = 300;
+const MAX_STROKE_POINTS = 400;
 const MAX_DECOMPRESSED_BYTES = 512 * 1024;
 export const SHARE_URL_WARN_LENGTH = 6000;
 
@@ -29,6 +40,10 @@ function isSafeKey(key: string): boolean {
 
 function isValidTone(value: unknown): value is PaperTone {
   return typeof value === "string" && Object.prototype.hasOwnProperty.call(PAPER_TONE_MAP, value);
+}
+
+function isValidInkColor(value: unknown): value is InkColor {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(INK_COLOR_MAP, value);
 }
 
 export function sanitizeBoard(raw: unknown): Board | null {
@@ -69,8 +84,8 @@ export function sanitizeBoard(raw: unknown): Board | null {
       y: typeof n.y === "number" && Number.isFinite(n.y) ? n.y : 0,
       width:
         typeof n.width === "number" && Number.isFinite(n.width)
-          ? Math.max(210, Math.min(260, n.width))
-          : 236,
+          ? Math.max(NOTE_MIN_WIDTH, Math.min(NOTE_MAX_WIDTH, Math.round(n.width)))
+          : NOTE_DEFAULT_WIDTH,
       angle:
         typeof n.angle === "number" && Number.isFinite(n.angle)
           ? Math.max(-8, Math.min(8, n.angle))
@@ -115,21 +130,102 @@ export function sanitizeBoard(raw: unknown): Board | null {
       if (!isSafeKey(key) || !validClusterIds.has(key)) continue;
       if (val && typeof val === "object") {
         const c = val as Record<string, unknown>;
-        clusters[key] = {
+        const meta: ClusterMeta = {
           id: key,
           label:
             typeof c.label === "string"
               ? c.label.trim().slice(0, CLUSTER_LABEL_MAX_LENGTH)
               : "",
         };
+        if (c.collapsed === true) meta.collapsed = true;
+        clusters[key] = meta;
       }
     }
   }
-  // Ensure every valid cluster has a metadata entry
   for (const cid of validClusterIds) {
     if (!Object.prototype.hasOwnProperty.call(clusters, cid)) {
       clusters[cid] = { id: cid, label: "" };
     }
+  }
+
+  // Sanitize elastic ink connectors (drop dangling, self-loop, or duplicate pairs)
+  const validNoteIds = new Set(notes.map((n) => n.id));
+  const rawConnectors = Array.isArray(obj.connectors)
+    ? obj.connectors.slice(0, MAX_IMPORT_CONNECTORS)
+    : [];
+  const seenConnectorIds = new Set<string>();
+  const seenPairs = new Set<string>();
+  const connectors: Connector[] = [];
+
+  for (const item of rawConnectors) {
+    if (!item || typeof item !== "object") continue;
+    const c = item as Record<string, unknown>;
+    if (typeof c.fromId !== "string" || typeof c.toId !== "string") continue;
+    if (c.fromId === c.toId) continue;
+    if (!validNoteIds.has(c.fromId) || !validNoteIds.has(c.toId)) continue;
+    const pairKey = `${c.fromId}->${c.toId}`;
+    if (seenPairs.has(pairKey)) continue;
+    seenPairs.add(pairKey);
+
+    let connId = typeof c.id === "string" && isSafeKey(c.id) ? c.id : createId("e");
+    if (seenConnectorIds.has(connId)) connId = createId("e");
+    seenConnectorIds.add(connId);
+
+    const label =
+      typeof c.label === "string"
+        ? c.label.trim().slice(0, CONNECTOR_LABEL_MAX_LENGTH)
+        : undefined;
+    const color = c.color === "accent" ? "accent" : "ink";
+    connectors.push({
+      id: connId,
+      fromId: c.fromId,
+      toId: c.toId,
+      ...(label ? { label } : {}),
+      color,
+    });
+  }
+
+  // Sanitize freehand desk ink strokes
+  const rawStrokes = Array.isArray(obj.strokes)
+    ? obj.strokes.slice(0, MAX_IMPORT_STROKES)
+    : [];
+  const seenStrokeIds = new Set<string>();
+  const strokes: InkStroke[] = [];
+
+  for (const item of rawStrokes) {
+    if (!item || typeof item !== "object") continue;
+    const s = item as Record<string, unknown>;
+    if (!Array.isArray(s.points) || s.points.length < 2) continue;
+
+    const points: Array<[number, number]> = [];
+    const rawPts = s.points.slice(0, MAX_STROKE_POINTS);
+    for (const pt of rawPts) {
+      if (
+        Array.isArray(pt) &&
+        pt.length >= 2 &&
+        typeof pt[0] === "number" &&
+        typeof pt[1] === "number" &&
+        Number.isFinite(pt[0]) &&
+        Number.isFinite(pt[1])
+      ) {
+        points.push([Math.round(pt[0] * 10) / 10, Math.round(pt[1] * 10) / 10]);
+      }
+    }
+    if (points.length < 2) continue;
+
+    let strokeId = typeof s.id === "string" && isSafeKey(s.id) ? s.id : createId("s");
+    if (seenStrokeIds.has(strokeId)) strokeId = createId("s");
+    seenStrokeIds.add(strokeId);
+
+    strokes.push({
+      id: strokeId,
+      points,
+      color: isValidInkColor(s.color) ? s.color : "ink",
+      width:
+        typeof s.width === "number" && Number.isFinite(s.width)
+          ? Math.max(1.5, Math.min(8, s.width))
+          : 2.5,
+    });
   }
 
   const camObj =
@@ -145,7 +241,7 @@ export function sanitizeBoard(raw: unknown): Board | null {
         : 1,
   };
 
-  return { id, name, updatedAt, notes, clusters, camera };
+  return { id, name, updatedAt, notes, clusters, connectors, strokes, camera };
 }
 
 export function parseWorkspaceJson(raw: string): WorkspaceStore | null {
@@ -310,13 +406,25 @@ async function decompressBytesBounded(
   return out;
 }
 
-interface CompactPayload {
+interface CompactPayloadV1 {
   v: 1;
   n: string;
   c: Record<string, string>;
   notes: Array<
     [string, number, number, number, number, PaperTone, 0 | 1, string | null]
   >;
+}
+
+interface CompactPayloadV2 {
+  v: 2;
+  n: string;
+  c: Record<string, string>;
+  cc?: string[]; // collapsed cluster IDs
+  notes: Array<
+    [string, number, number, number, number, PaperTone, 0 | 1, string | null]
+  >;
+  e?: Array<[number, number, string?, ("ink" | "accent")?]>; // connectors by note index
+  s?: Array<[InkColor, number, number[]]>; // strokes: [color, width, flat [x0,y0,x1,y1,...]]
 }
 
 export interface EncodedShareResult {
@@ -329,19 +437,48 @@ export async function encodeBoardToShareUrl(
   baseUrlOverride?: string,
 ): Promise<EncodedShareResult> {
   const clusters: Record<string, string> = {};
+  const collapsedClusters: string[] = [];
   for (const [k, meta] of Object.entries(board.clusters)) {
-    if (isSafeKey(k) && meta.label.trim()) {
+    if (!isSafeKey(k)) continue;
+    if (meta.label.trim()) {
       clusters[k] = meta.label.trim().slice(0, CLUSTER_LABEL_MAX_LENGTH);
+    }
+    if (meta.collapsed) {
+      collapsedClusters.push(k);
     }
   }
 
-  // Sort by zOrder so stacking order survives share-link round-trip
   const orderedNotes = [...board.notes].sort((a, b) => a.zOrder - b.zOrder);
+  const noteIdxMap = new Map<string, number>();
+  orderedNotes.forEach((n, idx) => noteIdxMap.set(n.id, idx));
 
-  const payload: CompactPayload = {
-    v: 1,
+  const compactConnectors: NonNullable<CompactPayloadV2["e"]> = [];
+  for (const conn of board.connectors ?? []) {
+    const fi = noteIdxMap.get(conn.fromId);
+    const ti = noteIdxMap.get(conn.toId);
+    if (fi === undefined || ti === undefined || fi === ti) continue;
+    compactConnectors.push(
+      conn.label || conn.color === "accent"
+        ? [fi, ti, conn.label ?? "", conn.color ?? "ink"]
+        : [fi, ti],
+    );
+  }
+
+  const compactStrokes: NonNullable<CompactPayloadV2["s"]> = [];
+  for (const st of board.strokes ?? []) {
+    if (st.points.length < 2) continue;
+    const flat: number[] = [];
+    for (const [px, py] of st.points) {
+      flat.push(Math.round(px), Math.round(py));
+    }
+    compactStrokes.push([st.color, Number(st.width.toFixed(1)), flat]);
+  }
+
+  const payload: CompactPayloadV2 = {
+    v: 2,
     n: board.name.slice(0, BOARD_NAME_MAX_LENGTH),
     c: clusters,
+    ...(collapsedClusters.length > 0 ? { cc: collapsedClusters } : {}),
     notes: orderedNotes.map((note) => [
       note.text,
       Math.round(note.x),
@@ -352,6 +489,8 @@ export async function encodeBoardToShareUrl(
       note.pinned ? 1 : 0,
       note.clusterId,
     ]),
+    ...(compactConnectors.length > 0 ? { e: compactConnectors } : {}),
+    ...(compactStrokes.length > 0 ? { s: compactStrokes } : {}),
   };
 
   const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
@@ -385,16 +524,34 @@ export async function decodeBoardFromHash(hash: string): Promise<Board | null> {
       tag === "z" ? await decompressBytesBounded(bytes) : bytes;
     const parsed = JSON.parse(
       new TextDecoder().decode(jsonBytes),
-    ) as CompactPayload;
-    if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.notes)) return null;
+    ) as CompactPayloadV1 | CompactPayloadV2;
+    if (
+      !parsed ||
+      (parsed.v !== 1 && parsed.v !== 2) ||
+      !Array.isArray(parsed.notes)
+    ) {
+      return null;
+    }
 
     const now = Date.now();
+    const collapsedSet = new Set<string>(
+      parsed.v === 2 && Array.isArray(parsed.cc) ? parsed.cc : [],
+    );
     const clusters: Record<string, ClusterMeta> = {};
     if (parsed.c && typeof parsed.c === "object") {
       for (const [k, label] of Object.entries(parsed.c)) {
         if (isSafeKey(k) && typeof label === "string") {
-          clusters[k] = { id: k, label: label.slice(0, CLUSTER_LABEL_MAX_LENGTH) };
+          clusters[k] = {
+            id: k,
+            label: label.slice(0, CLUSTER_LABEL_MAX_LENGTH),
+            ...(collapsedSet.has(k) ? { collapsed: true } : {}),
+          };
         }
+      }
+    }
+    for (const cid of collapsedSet) {
+      if (isSafeKey(cid) && !clusters[cid]) {
+        clusters[cid] = { id: cid, label: "", collapsed: true };
       }
     }
 
@@ -408,8 +565,8 @@ export async function decodeBoardFromHash(hash: string): Promise<Board | null> {
         y: typeof tuple[2] === "number" ? tuple[2] : 0,
         width:
           typeof tuple[3] === "number"
-            ? Math.max(210, Math.min(260, tuple[3]))
-            : 236,
+            ? Math.max(NOTE_MIN_WIDTH, Math.min(NOTE_MAX_WIDTH, Math.round(tuple[3])))
+            : NOTE_DEFAULT_WIDTH,
         angle: typeof tuple[4] === "number" ? tuple[4] : 0,
         tone: isValidTone(tuple[5]) ? tuple[5] : "parchment",
         pinned: tuple[6] === 1,
@@ -418,6 +575,47 @@ export async function decodeBoardFromHash(hash: string): Promise<Board | null> {
         zOrder: idx + 1,
         createdAt: now + idx,
       }));
+
+    const connectors: Connector[] = [];
+    if (parsed.v === 2 && Array.isArray(parsed.e)) {
+      for (const entry of parsed.e.slice(0, MAX_IMPORT_CONNECTORS)) {
+        if (!Array.isArray(entry) || entry.length < 2) continue;
+        const fromNote = notes[entry[0]];
+        const toNote = notes[entry[1]];
+        if (!fromNote || !toNote || fromNote.id === toNote.id) continue;
+        connectors.push({
+          id: createId("e"),
+          fromId: fromNote.id,
+          toId: toNote.id,
+          ...(typeof entry[2] === "string" && entry[2].trim()
+            ? { label: entry[2].trim().slice(0, CONNECTOR_LABEL_MAX_LENGTH) }
+            : {}),
+          color: entry[3] === "accent" ? "accent" : "ink",
+        });
+      }
+    }
+
+    const strokes: InkStroke[] = [];
+    if (parsed.v === 2 && Array.isArray(parsed.s)) {
+      for (const entry of parsed.s.slice(0, MAX_IMPORT_STROKES)) {
+        if (!Array.isArray(entry) || entry.length < 3 || !Array.isArray(entry[2])) continue;
+        const flat = entry[2];
+        const pts: Array<[number, number]> = [];
+        for (let i = 0; i + 1 < flat.length && pts.length < MAX_STROKE_POINTS; i += 2) {
+          if (typeof flat[i] === "number" && typeof flat[i + 1] === "number") {
+            pts.push([flat[i], flat[i + 1]]);
+          }
+        }
+        if (pts.length >= 2) {
+          strokes.push({
+            id: createId("s"),
+            color: isValidInkColor(entry[0]) ? entry[0] : "ink",
+            width: typeof entry[1] === "number" ? entry[1] : 2.5,
+            points: pts,
+          });
+        }
+      }
+    }
 
     const baseName =
       typeof parsed.n === "string" && parsed.n.trim() ? parsed.n.trim() : "Shared Board";
@@ -431,6 +629,8 @@ export async function decodeBoardFromHash(hash: string): Promise<Board | null> {
       updatedAt: now,
       notes,
       clusters,
+      connectors,
+      strokes,
       camera: { x: 0, y: 0, zoom: 1 },
     });
   } catch {
@@ -442,7 +642,7 @@ export function exportBoardJson(board: Board): void {
   const data = JSON.stringify(
     {
       format: "wereqet-board",
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       board,
     },
@@ -498,6 +698,24 @@ export function formatBoardMarkdown(board: Board): string {
     for (const note of looseNotes) {
       const body = note.text.trim() || "_Empty note_";
       lines.push(note.pinned ? `${body}\n\n_(Pinned)_` : body, "", "---", "");
+    }
+  }
+
+  if (board.connectors && board.connectors.length > 0) {
+    const byId = new Map(board.notes.map((n) => [n.id, n]));
+    const connLines: string[] = [];
+    for (const c of board.connectors) {
+      const from = byId.get(c.fromId);
+      const to = byId.get(c.toId);
+      if (!from || !to) continue;
+      const fromTitle = from.text.split("\n")[0]?.trim().slice(0, 40) || "Note";
+      const toTitle = to.text.split("\n")[0]?.trim().slice(0, 40) || "Note";
+      connLines.push(
+        c.label ? `- ${fromTitle} — *${c.label}* → ${toTitle}` : `- ${fromTitle} → ${toTitle}`,
+      );
+    }
+    if (connLines.length > 0) {
+      lines.push("## Connections", "", ...connLines, "");
     }
   }
 

@@ -1,13 +1,20 @@
-import type { Board, ClusterMeta, Note } from "./types.ts";
+import type { Board, ClusterMeta, Connector, InkStroke, Note } from "./types.ts";
 
 export interface BoardSnapshot {
   notes: Note[];
   clusters: Record<string, ClusterMeta>;
+  connectors: Connector[];
+  strokes: InkStroke[];
 }
+
+type SnapshotInput = Pick<Board, "notes" | "clusters"> & {
+  connectors?: Connector[];
+  strokes?: InkStroke[];
+};
 
 const MAX_HISTORY_PER_BOARD = 40;
 
-function cloneSnapshot(board: Pick<Board, "notes" | "clusters">): BoardSnapshot {
+function cloneSnapshot(board: SnapshotInput): BoardSnapshot {
   const clusters: Record<string, ClusterMeta> = {};
   for (const [k, v] of Object.entries(board.clusters)) {
     clusters[k] = { ...v };
@@ -15,6 +22,11 @@ function cloneSnapshot(board: Pick<Board, "notes" | "clusters">): BoardSnapshot 
   return {
     notes: board.notes.map((n) => ({ ...n })),
     clusters,
+    connectors: (board.connectors ?? []).map((c) => ({ ...c })),
+    strokes: (board.strokes ?? []).map((s) => ({
+      ...s,
+      points: s.points.map(([x, y]) => [x, y] as [number, number]),
+    })),
   };
 }
 
@@ -22,7 +34,7 @@ export class BoardHistoryManager {
   private undoStacks = new Map<string, BoardSnapshot[]>();
   private redoStacks = new Map<string, BoardSnapshot[]>();
 
-  public push(boardId: string, current: Pick<Board, "notes" | "clusters">): void {
+  public push(boardId: string, current: SnapshotInput): void {
     const stack = this.undoStacks.get(boardId) ?? [];
     stack.push(cloneSnapshot(current));
     if (stack.length > MAX_HISTORY_PER_BOARD) {
@@ -32,10 +44,7 @@ export class BoardHistoryManager {
     this.redoStacks.delete(boardId);
   }
 
-  public undo(
-    boardId: string,
-    current: Pick<Board, "notes" | "clusters">,
-  ): BoardSnapshot | null {
+  public undo(boardId: string, current: SnapshotInput): BoardSnapshot | null {
     const stack = this.undoStacks.get(boardId);
     if (!stack || stack.length === 0) return null;
     const previous = stack.pop()!;
@@ -48,10 +57,7 @@ export class BoardHistoryManager {
     return previous;
   }
 
-  public redo(
-    boardId: string,
-    current: Pick<Board, "notes" | "clusters">,
-  ): BoardSnapshot | null {
+  public redo(boardId: string, current: SnapshotInput): BoardSnapshot | null {
     const redoStack = this.redoStacks.get(boardId);
     if (!redoStack || redoStack.length === 0) return null;
     const next = redoStack.pop()!;

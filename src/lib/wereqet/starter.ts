@@ -15,6 +15,8 @@ export function createStarterBoard(): Board {
         label: "Studio Desk",
       },
     },
+    connectors: [],
+    strokes: [],
     notes: [
       {
         id: "n_flick_me",
@@ -94,6 +96,8 @@ export function createBlankBoard(name = "Untitled Board"): Board {
     updatedAt: now,
     camera: { x: 0, y: 0, zoom: 1 },
     clusters: {},
+    connectors: [],
+    strokes: [],
     notes: [
       {
         id: createId("n"),
