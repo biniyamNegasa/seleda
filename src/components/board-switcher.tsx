@@ -51,10 +51,7 @@ export function BoardSwitcher({
 
   return (
     <Popover open={open} onOpenChange={(next) => setOpen(next)}>
-      <PopoverTrigger
-        className="wereqet-hud-btn"
-        aria-label={`Current board: ${activeBoard.name}. Switch or manage boards`}
-      >
+      <PopoverTrigger className="wereqet-hud-btn">
         <span
           style={{
             maxWidth: "150px",
@@ -65,9 +62,8 @@ export function BoardSwitcher({
         >
           {activeBoard.name}
         </span>
-        <span className="wereqet-mono-tag" aria-hidden="true">
-          {activeBoard.notes.length}
-        </span>
+        <span className="wereqet-mono-tag">{activeBoard.notes.length}</span>
+        <span className="visually-hidden"> notes — switch or manage boards</span>
         <svg
           width="13"
           height="13"

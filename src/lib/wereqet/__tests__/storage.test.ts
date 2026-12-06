@@ -232,3 +232,62 @@ test("v2 share URL round-trip preserves connectors, ink strokes, custom widths, 
   assert.match(md, /## Connections/);
   assert.match(md, /dispatches/);
 });
+
+test("adversarial imports: clamps extreme coordinates, rejects invalid connectors, and supports v1 share URLs", async () => {
+  // Extreme coordinates & hostile keys
+  const extreme = sanitizeBoard({
+    id: "__proto__",
+    name: "Hostile",
+    notes: [
+      { id: "n1", text: "A", x: 1e9, y: -1e9, width: 99999, angle: 999, tone: "sage", pinned: false, clusterId: null, zOrder: 1 },
+      { id: "n2", text: "B", x: Number.NaN, y: Number.POSITIVE_INFINITY, width: 10, angle: -999, tone: "butter", pinned: false, clusterId: null, zOrder: 2 },
+    ],
+    connectors: [
+      { id: "c_self", fromId: "n1", toId: "n1" },
+      { id: "c_dangle", fromId: "n1", toId: "nonexistent" },
+      { id: "c_ok", fromId: "n1", toId: "n2", label: "ok", color: "accent" },
+      { id: "c_dup", fromId: "n1", toId: "n2", label: "dup" },
+    ],
+    strokes: [
+      { id: "s1", color: "invalid", width: 99, points: [[1e8, -1e8], [10, 20]] },
+      { id: "s_short", color: "ink", width: 2, points: [[0, 0]] },
+    ],
+  });
+
+  assert.ok(extreme);
+  assert.notEqual(extreme.id, "__proto__");
+  assert.equal(extreme.notes[0].x, 50000);
+  assert.equal(extreme.notes[0].y, -50000);
+  assert.equal(extreme.notes[0].width, 680);
+  assert.equal(extreme.notes[1].x, 0);
+  assert.equal(extreme.notes[1].width, 210);
+  assert.equal(extreme.connectors.length, 1);
+  assert.equal(extreme.connectors[0].label, "ok");
+  assert.equal(extreme.strokes.length, 1);
+  assert.equal(extreme.strokes[0].color, "ink");
+  assert.equal(extreme.strokes[0].width, 8);
+  assert.equal(extreme.strokes[0].points[0][0], 50000);
+
+  // Backwards-compatible v1 uncompressed #b=j.<base64url> payload
+  const v1Payload = {
+    v: 1,
+    n: "Legacy Board",
+    c: { c1: "Old Group" },
+    notes: [
+      ["First legacy note", -100, 0, 236, 0, "parchment", 0, "c1"],
+      ["Second legacy note", 150, 0, 236, 0, "butter", 1, "c1"],
+    ],
+  };
+  const b64 = Buffer.from(JSON.stringify(v1Payload), "utf8")
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+  const decodedV1 = await decodeBoardFromHash(`#b=j.${b64}`);
+  assert.ok(decodedV1);
+  assert.equal(decodedV1.name, "Legacy Board (Shared)");
+  assert.equal(decodedV1.notes.length, 2);
+  assert.equal(decodedV1.clusters.c1?.label, "Old Group");
+  assert.equal(decodedV1.connectors.length, 0);
+  assert.equal(decodedV1.strokes.length, 0);
+});

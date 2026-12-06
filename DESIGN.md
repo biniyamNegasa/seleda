@@ -27,7 +27,7 @@ Two themes, toggled seamlessly via a single control following `<meta name="color
 | `--ink-muted` | `#6c6256` | Secondary metadata, hints, cluster labels (~5.2:1) |
 | `--hud-surface` | `rgba(250, 247, 240, 0.86)` | Translucent warm paper HUD bar (`backdrop-filter: blur(14px)`) |
 | `--hud-border` | `rgba(64, 52, 38, 0.14)` | Crisp hairline border |
-| `--accent` | `#b85a3a` | Warm terracotta focus ring, active indicators, magnetic cue |
+| `--accent` | `#b85a3a` (`#a54c2e` primary button fill for ≥ 4.5:1 AA contrast) | Warm terracotta focus ring, active indicators, magnetic cue |
 | `--shadow-rgb` | `58, 44, 28` | Warm sepia-brown cast shadow base (never cold gray) |
 
 ### Night — Cozy Desk Lamp (`data-theme="dark"`)
@@ -62,7 +62,7 @@ Every paper tone uses dark warm ink (`#241f1a`) in Daylight and softly dimmed ma
 - **Note body & UI:** Local bundled `Geist Variable` (`--font-sans`) with OS-native Ethiopic fallbacks (`Noto Sans Ethiopic`, `Kefa`, `Ebrima`, `Nyala`) so English and Amharic (`ወረቀት`) sit harmoniously side by side with zero external font network requests.
 - **Wordmark / Brand:** Tracked uppercase sans (`WEREQET` paired with `ወረቀት` in `lang="am"`).
 - **Shortcuts, telemetry, timestamps:** Local bundled `Geist Mono Variable` (`--font-mono`, `tabular-nums`).
-- **Note text sizing:** `15px` (`0.9375rem`), line-height `1.45`, comfortable `16px` padding, min note width `210px`, max width `260px` (auto-height up to comfortable card proportions).
+- **Note text sizing:** `15px` (`0.9375rem`), line-height `1.45`, comfortable `16px` padding, resizable width `210px`–`680px` (default `236px`; Pele diagram cards auto-widen to `380px`).
 
 ---
 
@@ -74,13 +74,14 @@ Motion is physical, spring-driven, and interruptible — never linear CSS keyfra
   - Resting on desk: `z = 0`, subtle tight contact shadow (`0 1px 2px`, `0 3px 8px`).
   - Picked up / dragging: `z = 0.48`, gentle scale `~1.02`, lifted soft shadow.
   - Flicked / gliding: `z` peaks up to `1.0` proportional to launch speed, then settles smoothly via aerodynamic drag (`v *= 0.945` per 16ms frame) and gravity (`z -> 0`).
-- **3D Banking Tilt:** While moving at velocity `(vx, vy)`, apply subtle `rotateY(clamp(vx * k, -14deg, 14deg))` and `rotateX(clamp(-vy * k, -10deg, 10deg))` plus micro-flutter in Breeze mode.
-- **Magnetic Edge-Snap:**
-  - Snap capture radius: `28px` between parallel edges (with slight vertical/horizontal alignment bias).
-  - Pre-snap visual cue: faint warm magnetic arc/dots rendered on the Canvas 2D air layer when two edges enter attraction range (`< 48px`).
+- **3D Banking Tilt:** While moving at velocity `(vx, vy)`, apply subtle `rotateY(clamp(vx * k, -14deg, 14deg))` and `rotateX(clamp(-vy * k, -10deg, 10deg))`.
+- **Magnetic Edge-Snap & Overlap Stacking:**
+  - Snap capture radius: `28px` between parallel edges (with alignment bias), plus direct overlap-stacking when a note is dropped on top of another sheet.
+  - Pre-snap visual cue: faint warm magnetic arc/dots or bond outline rendered on the Canvas 2D air layer (`z-index: 2`, under notes) alongside elastic ink connectors, while freehand desk ink strokes render on a dedicated over-note overlay canvas (`z-index: 6`).
   - Resting cluster angle: each snapped note keeps a tiny organic imperfection (`-1.5deg` to `+1.5deg`) so clusters look hand-arranged, not robotic.
-  - Cluster cohesion & peel: dragging, flicking, or sweeping a wind gust across a cluster keeps cluster members together via spring cohesion (`stiffness ~240, damping ~22`); exceeding a sharp pull impulse (or holding `Alt`) breaks the bond with a crisp peel impulse.
-- **Reduced Motion (`prefers-reduced-motion: reduce`):** Disable ambient breeze flutter and 3D banking tilt; keep instant/short-fade positioning and magnetic snapping fully functional.
+  - Group by color (`G`): briskly groups only loose same-color notes (preserving existing multi-note clusters untouched; pinned lonely notes act as color anchors).
+  - Cluster cohesion, collapsible stacks & peel: dragging or flicking a cluster keeps members together via spring cohesion (`stiffness ~240, damping ~22`); multi-note clusters can fold into a fanned paper stack; exceeding a sharp pull impulse (or holding `Alt`) breaks the bond with a crisp peel impulse.
+- **Reduced Motion (`prefers-reduced-motion: reduce`):** Disable 3D banking tilt and toss-in lift; keep instant/short-fade positioning and magnetic snapping fully functional.
 
 ---
 
@@ -90,13 +91,12 @@ Zero external audio files; synthesized cleanly via Web Audio API:
 - **Flick whoosh:** Bandpass-filtered pink/white noise burst with center frequency & gain mapped to launch velocity.
 - **Magnetic snap (*thuck*):** Short low-mid sine/triangle transient (`182Hz -> 92Hz`, `38ms`) layered with a tiny paper-tap noise click.
 - **Peel detach:** Soft rising high-pass noise sweep (`68ms`).
-- **Breeze whisper:** Very quiet modulated low-pass noise bed when Breeze mode is active (paused automatically when muted, disabled, or tab-hidden).
 - Always starts user-activated (browser autoplay compliant) with a clear mute toggle in the top HUD.
 
 ---
 
 ## 6. Accessibility & Keyboard Ergonomics
 
-- Built with `@ui-sdk/react` primitives (roving tabindex toolbars, accessible dialogs, popovers, menus, tooltips, toasts).
-- Every action reachable by keyboard: `N` new note, `B` toggle breeze, `G` wind gust, `D` toggle day/night, `M` toggle sound, `0` reset zoom/view, `+`/`−` zoom, `Cmd/Ctrl+K` quick jump/search, `Cmd/Ctrl+Z` / `Cmd/Ctrl+Shift+Z` undo/redo, `P` pin, `E` peel, `?` shortcuts dialog, `Esc` deselect / close overlay.
+- Built with `@ui-sdk/react` primitives (roving tabindex toolbars, accessible dialogs, popovers, menus, tooltips, toasts) with viewport-clamped floating note toolbars (`z-index: 36`).
+- Every action reachable by keyboard: `N` new note, `I` toggle freehand desk ink pen, `G` group loose notes by color, `D` toggle day/night, `M` toggle sound, `0` reset zoom/view, `+`/`−` zoom, `Cmd/Ctrl+K` quick jump/search, `Cmd/Ctrl+Z` / `Cmd/Ctrl+Shift+Z` undo/redo, `P` pin, `E` peel, Arrow keys on resize handles to resize note width, Enter on connector ports to link notes, `?` shortcuts dialog, `Esc` finish edit / cancel link / exit ink / deselect / close overlay.
 - Minimum `44×44px` touch targets on coarse pointers; full support for `prefers-reduced-motion`, `prefers-contrast: more`, and `forced-colors: active`.

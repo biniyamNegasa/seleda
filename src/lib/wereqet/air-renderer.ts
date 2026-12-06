@@ -219,6 +219,34 @@ export function pointHitsStroke(
   return false;
 }
 
+/**
+ * Renders freehand desk ink strokes on a dedicated transparent overlay canvas ABOVE paper
+ * notes so circling, underlining, and sketching annotations stay clearly visible over cards.
+ */
+export function renderInkLayer(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  camera: Camera,
+  strokes: InkStroke[],
+  activeStroke: InkStroke | null,
+  isNight: boolean,
+): void {
+  ctx.clearRect(0, 0, width, height);
+  if (strokes.length === 0 && !activeStroke) return;
+
+  ctx.save();
+  ctx.translate(width * 0.5 + camera.x, height * 0.5 + camera.y);
+  ctx.scale(camera.zoom, camera.zoom);
+  for (const stroke of strokes) {
+    drawSmoothStroke(ctx, stroke, isNight);
+  }
+  if (activeStroke) {
+    drawSmoothStroke(ctx, activeStroke, isNight);
+  }
+  ctx.restore();
+}
+
 export function renderAirLayer(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -265,14 +293,6 @@ export function renderAirLayer(
   ctx.save();
   ctx.translate(width * 0.5 + camera.x, height * 0.5 + camera.y);
   ctx.scale(camera.zoom, camera.zoom);
-
-  // 0a. Freehand desk ink strokes
-  for (const stroke of strokes) {
-    drawSmoothStroke(ctx, stroke, isNight);
-  }
-  if (activeStroke) {
-    drawSmoothStroke(ctx, activeStroke, isNight);
-  }
 
   // 0b. Elastic ink connectors (live-tracked from physics bodies!)
   if (bodies && connectors.length > 0) {

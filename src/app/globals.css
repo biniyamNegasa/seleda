@@ -33,6 +33,7 @@
   );
 
   --accent: light-dark(#b85a3a, #e08b63);
+  --accent-btn: light-dark(#a54c2e, #e08b63);
   --accent-ink: light-dark(#fdf9f4, #1b1612);
   --danger: light-dark(#a63b2d, #e07668);
 
@@ -224,6 +225,15 @@ textarea {
   z-index: 2;
 }
 
+.wereqet-ink-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 6;
+}
+
 .wereqet-marquee {
   position: absolute;
   pointer-events: none;
@@ -233,13 +243,14 @@ textarea {
   z-index: 25;
 }
 
-/* Infinite World Layer */
+/* Infinite World Layer (centered on SSR first paint; updated imperatively on client) */
 .wereqet-world {
   position: absolute;
   top: 0;
   left: 0;
   width: 0;
   height: 0;
+  transform: translate3d(50vw, 50vh, 0);
   transform-origin: 0 0;
   perspective: 1100px;
   z-index: 3;
@@ -254,6 +265,7 @@ textarea {
   max-width: 680px;
   border-radius: 5px;
   padding: 16px;
+  color-scheme: light;
   color: var(--paper-ink);
   font-size: 0.9375rem;
   line-height: 1.45;
@@ -422,13 +434,16 @@ textarea {
   opacity: 0.78;
 }
 
-/* Floating Contextual Strip above/below Selected Note */
+/* Floating Contextual Strip above/below Selected Note (viewport-clamped overlay) */
+.wereqet-note-toolbar-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 36;
+  pointer-events: none;
+}
+
 .wereqet-note-toolbar {
-  position: absolute;
-  bottom: calc(100% + 10px);
-  left: 50%;
-  transform: translateX(-50%) scale(var(--inv-zoom));
-  transform-origin: bottom center;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -440,15 +455,15 @@ textarea {
   border: 1px solid var(--hud-border);
   box-shadow: var(--hud-shadow);
   color: var(--ink-primary);
-  z-index: 20;
   white-space: nowrap;
   pointer-events: auto;
+  max-width: calc(100vw - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.wereqet-note-toolbar[data-side="bottom"] {
-  bottom: auto;
-  top: calc(100% + 10px);
-  transform-origin: top center;
+.wereqet-note-toolbar::-webkit-scrollbar {
+  display: none;
 }
 
 .wereqet-swatch {
@@ -661,12 +676,12 @@ textarea {
 }
 
 .wereqet-hud-btn-primary {
-  background: var(--accent);
+  background: var(--accent-btn);
   color: var(--accent-ink);
 }
 
 .wereqet-hud-btn-primary:hover {
-  background: color-mix(in oklab, var(--accent), black 10%);
+  background: color-mix(in oklab, var(--accent-btn), black 10%);
   color: var(--accent-ink);
 }
 
@@ -789,6 +804,14 @@ textarea {
   margin: 5px 4px;
 }
 
+.wereqet-tooltip[hidden],
+.wereqet-tooltip[data-closed],
+.wereqet-popover[hidden],
+.wereqet-menu[hidden],
+.wereqet-dialog[hidden] {
+  display: none !important;
+}
+
 .wereqet-tooltip {
   padding: 5px 9px;
   border-radius: 8px;
@@ -907,8 +930,8 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-width: 240px;
-  max-width: 340px;
+  min-width: 220px;
+  max-width: min(340px, calc(100vw - 24px));
   padding: 10px 14px;
   border-radius: 12px;
   background: var(--hud-surface-solid);
@@ -950,7 +973,17 @@ textarea {
 }
 
 @media (max-width: 680px) {
-  .wereqet-brand-text,
+  .wereqet-brand-text {
+    position: absolute;
+    clip-path: inset(50%);
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    white-space: nowrap;
+  }
   .wereqet-hint-line,
   .wereqet-btn-label-sm {
     display: none;
@@ -1035,14 +1068,14 @@ textarea {
   margin: 6px 0;
   width: 100%;
   overflow-x: auto;
-  --pele-bg: transparent;
+  --pele-bg: var(--note-bg);
   --pele-fg: var(--paper-ink);
   --pele-muted: var(--paper-ink-muted);
   --pele-line: #3b3228;
   --pele-surface: rgba(255, 252, 245, 0.62);
   --pele-surface-alt: rgba(36, 31, 26, 0.055);
   --pele-border: rgba(64, 52, 38, 0.3);
-  --pele-accent: #b85a3a;
+  --pele-accent: #a54c2e;
   --pele-font: var(--font-sans);
   --pele-radius: 5px;
   --pele-series-1: #b85a3a;
@@ -1064,8 +1097,12 @@ textarea {
   margin-bottom: 10px;
   padding: 8px;
   border-radius: 5px;
-  background: rgba(255, 252, 245, 0.45);
+  background: color-mix(in oklab, var(--note-bg) 55%, #fffcf5 45%);
   border: 1px dashed rgba(64, 52, 38, 0.22);
+}
+
+.wereqet-pele-live-preview .wereqet-pele-diagram {
+  --pele-bg: color-mix(in oklab, var(--note-bg) 55%, #fffcf5 45%);
 }
 
 .wereqet-pele-error {
@@ -1086,19 +1123,19 @@ textarea {
   line-height: 1.48;
 }
 
-/* Note Resize Handle (right edge) */
+/* Note Resize Handle (lower-right edge, clear of centered connector dot) */
 .wereqet-resize-handle {
   position: absolute;
-  top: 10px;
-  right: -4px;
-  bottom: 10px;
-  width: 10px;
+  right: -5px;
+  bottom: 8px;
+  width: 12px;
+  height: 34px;
   cursor: ew-resize;
   z-index: 6;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  padding-bottom: 8px;
+  border-radius: 4px;
   opacity: 0;
   transition: opacity 120ms ease;
 }
@@ -1108,11 +1145,12 @@ textarea {
   width: 3px;
   height: 22px;
   border-radius: 9999px;
-  background: rgba(64, 52, 38, 0.34);
+  background: rgba(64, 52, 38, 0.38);
 }
 
 .wereqet-note:hover .wereqet-resize-handle,
-.wereqet-note[data-selected="true"] .wereqet-resize-handle {
+.wereqet-note[data-selected="true"] .wereqet-resize-handle,
+.wereqet-resize-handle:focus-visible {
   opacity: 1;
 }
 

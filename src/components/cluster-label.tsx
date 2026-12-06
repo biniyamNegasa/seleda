@@ -127,12 +127,12 @@ export const ClusterLabel = React.memo(function ClusterLabel({
             type="button"
             className="wereqet-cluster-pill"
             data-empty={!label ? "true" : "false"}
-            aria-label={label ? `Rename cluster ${label}` : "Add label to cluster"}
             onClick={() => setEditing(true)}
           >
             <span>{label || "+ Label cluster"}</span>
-            <span className="wereqet-mono-tag" aria-hidden="true">
-              {noteCount}
+            <span className="wereqet-mono-tag">{noteCount}</span>
+            <span className="visually-hidden">
+              {label ? " notes — rename cluster" : " notes — add cluster label"}
             </span>
           </button>
         )}

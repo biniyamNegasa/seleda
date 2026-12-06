@@ -344,10 +344,11 @@ export class PaperPhysicsEngine {
     }
   }
 
-  /** Soft toss-in lift when creating a brand new note. */
+  /** Soft toss-in lift when creating a brand new note (suppressed from accidental auto-clustering). */
   public tossInNote(id: string): void {
     const body = this.bodies.get(id);
     if (!body) return;
+    body.snapCooldown = 1.1;
     if (!this.reducedMotion) {
       body.z = 0.55;
       body.vz = -0.5;

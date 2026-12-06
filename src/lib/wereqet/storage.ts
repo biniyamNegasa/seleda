@@ -46,6 +46,13 @@ function isValidInkColor(value: unknown): value is InkColor {
   return typeof value === "string" && Object.prototype.hasOwnProperty.call(INK_COLOR_MAP, value);
 }
 
+const MAX_WORLD_COORD = 50000;
+
+function clampCoord(v: unknown): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) return 0;
+  return Math.max(-MAX_WORLD_COORD, Math.min(MAX_WORLD_COORD, v));
+}
+
 export function sanitizeBoard(raw: unknown): Board | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
@@ -80,8 +87,8 @@ export function sanitizeBoard(raw: unknown): Board | null {
     rawSanitizedNotes.push({
       id: noteId,
       text: typeof n.text === "string" ? n.text.slice(0, NOTE_TEXT_MAX_LENGTH) : "",
-      x: typeof n.x === "number" && Number.isFinite(n.x) ? n.x : 0,
-      y: typeof n.y === "number" && Number.isFinite(n.y) ? n.y : 0,
+      x: clampCoord(n.x),
+      y: clampCoord(n.y),
       width:
         typeof n.width === "number" && Number.isFinite(n.width)
           ? Math.max(NOTE_MIN_WIDTH, Math.min(NOTE_MAX_WIDTH, Math.round(n.width)))
@@ -208,7 +215,10 @@ export function sanitizeBoard(raw: unknown): Board | null {
         Number.isFinite(pt[0]) &&
         Number.isFinite(pt[1])
       ) {
-        points.push([Math.round(pt[0] * 10) / 10, Math.round(pt[1] * 10) / 10]);
+        points.push([
+          Math.round(clampCoord(pt[0]) * 10) / 10,
+          Math.round(clampCoord(pt[1]) * 10) / 10,
+        ]);
       }
     }
     if (points.length < 2) continue;

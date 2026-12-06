@@ -99,17 +99,42 @@ export async function exportBoardPng(
   const connectors = board.connectors ?? [];
   const padding = 96;
 
+  // Compute collapsed stack lead mapping so PNG export matches live folded stacks 1:1
+  const clusterGroups = new Map<string, Note[]>();
+  for (const n of notes) {
+    if (!n.clusterId) continue;
+    const arr = clusterGroups.get(n.clusterId) ?? [];
+    arr.push(n);
+    clusterGroups.set(n.clusterId, arr);
+  }
+  const collapsedLeadByNoteId = new Map<string, string>();
+  const stackLeadCounts = new Map<string, number>();
+  const hiddenNoteIds = new Set<string>();
+  for (const [cid, members] of clusterGroups) {
+    if (members.length < 2 || !board.clusters[cid]?.collapsed) continue;
+    let lead = members[0];
+    for (const m of members) {
+      if (m.zOrder > lead.zOrder) lead = m;
+    }
+    stackLeadCounts.set(lead.id, members.length);
+    for (const m of members) {
+      collapsedLeadByNoteId.set(m.id, lead.id);
+      if (m.id !== lead.id) hiddenNoteIds.add(m.id);
+    }
+  }
+  const visibleNotes = notes.filter((n) => !hiddenNoteIds.has(n.id));
+
   let minX = -320;
   let minY = -200;
   let maxX = 320;
   let maxY = 200;
 
-  if (notes.length > 0 || strokes.length > 0) {
+  if (visibleNotes.length > 0 || strokes.length > 0) {
     minX = Infinity;
     minY = Infinity;
     maxX = -Infinity;
     maxY = -Infinity;
-    for (const n of notes) {
+    for (const n of visibleNotes) {
       const h = measuredHeights.get(n.id) ?? 136;
       minX = Math.min(minX, n.x);
       minY = Math.min(minY, n.y - 44);
@@ -174,16 +199,11 @@ export async function exportBoardPng(
   const offsetX = padding - minX;
   const offsetY = padding - minY;
 
-  // Draw freehand desk ink strokes
+  // Draw elastic ink connectors UNDER paper notes (matching live air canvas z-layering)
   ctx.save();
   ctx.translate(offsetX, offsetY);
-  for (const stroke of strokes) {
-    drawSmoothStroke(ctx, stroke, isNight);
-  }
-
-  // Draw elastic ink connectors
   const noteRectById = new Map<string, { x: number; y: number; w: number; h: number }>();
-  for (const n of notes) {
+  for (const n of visibleNotes) {
     noteRectById.set(n.id, {
       x: n.x,
       y: n.y,
@@ -195,8 +215,11 @@ export async function exportBoardPng(
   const inkConnColor = isNight ? "rgba(228, 218, 202, 0.58)" : "rgba(58, 48, 38, 0.58)";
 
   for (const conn of connectors) {
-    const fromRect = noteRectById.get(conn.fromId);
-    const toRect = noteRectById.get(conn.toId);
+    const fromId = collapsedLeadByNoteId.get(conn.fromId) ?? conn.fromId;
+    const toId = collapsedLeadByNoteId.get(conn.toId) ?? conn.toId;
+    if (fromId === toId) continue;
+    const fromRect = noteRectById.get(fromId);
+    const toRect = noteRectById.get(toId);
     if (!fromRect || !toRect) continue;
     const geom = computeConnectorGeometry(fromRect, toRect);
     drawConnectorArrow(
@@ -226,33 +249,31 @@ export async function exportBoardPng(
   ctx.restore();
 
   // Draw cluster labels
-  const clusterGroups = new Map<string, Note[]>();
-  for (const n of notes) {
-    if (!n.clusterId) continue;
-    const arr = clusterGroups.get(n.clusterId) ?? [];
-    arr.push(n);
-    clusterGroups.set(n.clusterId, arr);
-  }
-
   ctx.font = '500 12px "Geist Variable", "Noto Sans Ethiopic", system-ui, sans-serif';
   for (const [clusterId, members] of clusterGroups) {
     if (members.length < 2) continue;
     const label = board.clusters[clusterId]?.label?.trim();
     if (!label) continue;
-    const cx = Math.min(...members.map((m) => m.x)) + offsetX;
-    const cy = Math.min(...members.map((m) => m.y)) + offsetY - 26;
+    const isCollapsed = Boolean(board.clusters[clusterId]?.collapsed);
+    let lead = members[0];
+    for (const m of members) {
+      if (m.zOrder > lead.zOrder) lead = m;
+    }
+    const cx = (isCollapsed ? lead.x : Math.min(...members.map((m) => m.x))) + offsetX;
+    const cy = (isCollapsed ? lead.y : Math.min(...members.map((m) => m.y))) + offsetY - 26;
     ctx.fillStyle = isNight ? "#a4998a" : "#6c6256";
     ctx.fillText(`${label} (${members.length})`, cx, cy);
   }
 
-  // Draw notes sorted by zOrder (including rasterized Pele SVG diagrams!)
-  const sorted = [...notes].sort((a, b) => a.zOrder - b.zOrder);
+  // Draw visible notes sorted by zOrder (including rasterized Pele SVG diagrams & stack decks!)
+  const sorted = [...visibleNotes].sort((a, b) => a.zOrder - b.zOrder);
   for (const note of sorted) {
     const tone = PAPER_TONE_MAP[note.tone] ?? PAPER_TONE_MAP.parchment;
     const paperFill = isNight ? tone.nightFill : tone.dayFill;
     const h = measuredHeights.get(note.id) ?? 136;
     const nx = note.x + offsetX;
     const ny = note.y + offsetY;
+    const stackCount = stackLeadCounts.get(note.id) ?? 0;
 
     // Pre-rasterize any Pele diagram blocks inside this note before rotating canvas
     const segments = parseNoteSegments(note.text);
@@ -278,6 +299,27 @@ export async function exportBoardPng(
     ctx.translate(nx + note.width * 0.5, ny + h * 0.5);
     ctx.rotate((note.angle * Math.PI) / 180);
     ctx.translate(-note.width * 0.5, -h * 0.5);
+
+    // Draw fanned stack sheets behind a collapsed lead card
+    if (stackCount > 1) {
+      for (const [dx, dy, deg] of [
+        [-4, 10, -2.4],
+        [5, 6, 2.1],
+      ] as const) {
+        ctx.save();
+        ctx.translate(note.width * 0.5 + dx, h * 0.5 + dy);
+        ctx.rotate((deg * Math.PI) / 180);
+        ctx.translate(-note.width * 0.5, -h * 0.5);
+        ctx.fillStyle = paperFill;
+        ctx.beginPath();
+        ctx.roundRect(0, 0, note.width, h, 5);
+        ctx.fill();
+        ctx.strokeStyle = tone.border;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     ctx.shadowColor = isNight ? "rgba(8, 6, 4, 0.44)" : "rgba(58, 44, 28, 0.14)";
     ctx.shadowBlur = 12;
@@ -366,6 +408,16 @@ export async function exportBoardPng(
       }
     }
 
+    ctx.restore();
+  }
+
+  // Draw freehand desk ink strokes OVER paper notes (matching live ink overlay canvas)
+  if (strokes.length > 0) {
+    ctx.save();
+    ctx.translate(offsetX, offsetY);
+    for (const stroke of strokes) {
+      drawSmoothStroke(ctx, stroke, isNight);
+    }
     ctx.restore();
   }
 

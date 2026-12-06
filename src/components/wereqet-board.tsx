@@ -13,6 +13,7 @@ import {
   computeConnectorGeometry,
   pointHitsStroke,
   renderAirLayer,
+  renderInkLayer,
   type ConnectPreview,
 } from "../lib/wereqet/air-renderer";
 import { wereqetAudio } from "../lib/wereqet/audio";
@@ -35,7 +36,11 @@ import {
   saveWorkspace,
   subscribeWorkspaceStorage,
 } from "../lib/wereqet/storage";
-import { instantiateTemplate, type TemplateId } from "../lib/wereqet/templates";
+import {
+  findCollisionFreeOrigin,
+  instantiateTemplate,
+  type TemplateId,
+} from "../lib/wereqet/templates";
 import {
   getResolvedTheme,
   subscribeThemeChanges,
@@ -65,7 +70,7 @@ import { ClusterLabel } from "./cluster-label";
 import { ConnectorPill } from "./connector-pill";
 import { HudBar, type InkToolMode } from "./hud-bar";
 import { Minimap } from "./minimap";
-import { NoteCard } from "./note-card";
+import { NoteCard, SelectedNoteToolbar } from "./note-card";
 import { SearchDialog } from "./search-dialog";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 
@@ -135,6 +140,9 @@ export function WereqetBoard() {
     null,
   );
   const [connectTargetId, setConnectTargetId] = React.useState<string | null>(null);
+  const [pendingConnectFromId, setPendingConnectFromId] = React.useState<string | null>(
+    null,
+  );
   const [inkMode, setInkMode] = React.useState<InkToolMode>("off");
   const [inkColor, setInkColor] = React.useState<InkColor>("ink");
   const [minimapOpen, setMinimapOpen] = React.useState(false);
@@ -173,14 +181,18 @@ export function WereqetBoard() {
   inkModeRef.current = inkMode;
   const inkColorRef = React.useRef(inkColor);
   inkColorRef.current = inkColor;
+  const pendingConnectFromIdRef = React.useRef(pendingConnectFromId);
+  pendingConnectFromIdRef.current = pendingConnectFromId;
   const lastToneRef = React.useRef<PaperTone>("parchment");
   const quotaWarnedRef = React.useRef(false);
+  const dirtyStorageRef = React.useRef(false);
 
   // Refs for imperative physics/DOM loop
   const deskRef = React.useRef<HTMLDivElement | null>(null);
   const gridRef = React.useRef<HTMLDivElement | null>(null);
   const worldRef = React.useRef<HTMLDivElement | null>(null);
   const airCanvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const inkCanvasRef = React.useRef<HTMLCanvasElement | null>(null);
 
   const noteElementsRef = React.useRef<Map<string, HTMLElement>>(new Map());
   const clusterElementsRef = React.useRef<Map<string, HTMLElement>>(new Map());
@@ -201,11 +213,14 @@ export function WereqetBoard() {
   const historyRef = React.useRef(new BoardHistoryManager());
   const editSessionSnapshotPushedRef = React.useRef<string | null>(null);
   const persistCameraDebounced = React.useRef<number | null>(null);
+  const cameraStateTimerRef = React.useRef<number | null>(null);
+  const lastZoomPctRef = React.useRef<number>(100);
 
   // Event-driven rAF sleep/wake refs
   const rafIdRef = React.useRef<number | null>(null);
   const lastTickTimeRef = React.useRef<number>(0);
   const airLayerDirtyRef = React.useRef<boolean>(false);
+  const inkLayerDirtyRef = React.useRef<boolean>(false);
 
   const announce = React.useCallback((message: string) => {
     setLiveStatus("");
@@ -221,6 +236,7 @@ export function WereqetBoard() {
         const current = prev.boards[idx];
         const nextBoard = updater(current);
         if (nextBoard === current) return prev;
+        dirtyStorageRef.current = true;
         const nextBoards = [...prev.boards];
         nextBoards[idx] = { ...nextBoard, updatedAt: Date.now() };
         return { ...prev, boards: nextBoards };
@@ -385,9 +401,7 @@ export function WereqetBoard() {
       Boolean(engine.activeCue) ||
       engine.effects.length > 0 ||
       connectors.length > 0 ||
-      Boolean(connectPreviewRef.current) ||
-      strokes.length > 0 ||
-      Boolean(activeStrokeRef.current);
+      Boolean(connectPreviewRef.current);
 
     if (canvas && (hasAirVisuals || airLayerDirtyRef.current || forceAll)) {
       const ctx = canvas.getContext("2d");
@@ -409,14 +423,35 @@ export function WereqetBoard() {
             connectors,
             selectedConnectorId: selectedConnectorIdRef.current,
             connectPreview: connectPreviewRef.current,
-            strokes,
-            activeStroke: activeStrokeRef.current,
             collapsedLeadByNoteId: collapsedLead,
           },
         );
         ctx.restore();
       }
       airLayerDirtyRef.current = hasAirVisuals;
+    }
+
+    // Dedicated over-note ink canvas so freehand desk strokes render cleanly over paper cards
+    const inkCanvas = inkCanvasRef.current;
+    const hasInkVisuals = strokes.length > 0 || Boolean(activeStrokeRef.current);
+    if (inkCanvas && (hasInkVisuals || inkLayerDirtyRef.current || forceAll)) {
+      const ictx = inkCanvas.getContext("2d");
+      if (ictx) {
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        ictx.save();
+        ictx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        renderInkLayer(
+          ictx,
+          desk.clientWidth,
+          desk.clientHeight,
+          cam,
+          strokes,
+          activeStrokeRef.current,
+          isNight,
+        );
+        ictx.restore();
+      }
+      inkLayerDirtyRef.current = hasInkVisuals;
     }
   }, []);
 
@@ -582,6 +617,7 @@ export function WereqetBoard() {
       const board = activeBoardRef.current;
       if (
         airLayerDirtyRef.current ||
+        inkLayerDirtyRef.current ||
         (board.connectors?.length ?? 0) > 0 ||
         (board.strokes?.length ?? 0) > 0
       ) {
@@ -611,31 +647,54 @@ export function WereqetBoard() {
         board.notes.length > 0 &&
         board.camera.x === 0 &&
         board.camera.y === 0 &&
-        board.camera.zoom === 1 &&
-        desk.clientWidth < 1040
+        board.camera.zoom === 1
       ) {
         let minX = Infinity;
         let minY = Infinity;
         let maxX = -Infinity;
         let maxY = -Infinity;
         for (const n of board.notes) {
+          const estH = measuredHeightsRef.current.get(n.id) ?? 190;
           minX = Math.min(minX, n.x);
-          minY = Math.min(minY, n.y);
+          minY = Math.min(minY, n.y - 40);
           maxX = Math.max(maxX, n.x + n.width);
-          maxY = Math.max(maxY, n.y + 150);
+          maxY = Math.max(maxY, n.y + estH);
         }
-        const contentW = Math.max(240, maxX - minX + 120);
-        const contentH = Math.max(200, maxY - minY + 180);
-        const fitZoom = Math.max(
-          0.55,
-          Math.min(
-            1,
-            Math.min(desk.clientWidth / contentW, desk.clientHeight / contentH),
-          ),
-        );
-        const cx = (minX + maxX) * 0.5;
-        const cy = (minY + maxY) * 0.5;
-        return { x: -cx * fitZoom, y: -cy * fitZoom, zoom: fitZoom };
+        const vw = desk.clientWidth;
+        const vh = desk.clientHeight;
+        const topSafe = 74;
+        const bottomSafe = vw < 680 ? 84 : 114;
+        const sideSafe = vw < 680 ? 18 : 28;
+        const availW = Math.max(200, vw - sideSafe * 2);
+        const availH = Math.max(200, vh - topSafe - bottomSafe);
+
+        // Check if any note would clip or intrude into top/bottom HUD at default camera (0, 0, 1)
+        const sLeft = vw * 0.5 + minX;
+        const sRight = vw * 0.5 + maxX;
+        const sTop = vh * 0.5 + minY;
+        const sBottom = vh * 0.5 + maxY;
+        const fitsDefault =
+          sLeft >= sideSafe &&
+          sRight <= vw - sideSafe &&
+          sTop >= topSafe &&
+          sBottom <= vh - bottomSafe;
+
+        if (!fitsDefault) {
+          const contentW = Math.max(240, maxX - minX);
+          const contentH = Math.max(200, maxY - minY);
+          const fitZoom = Math.max(
+            MIN_ZOOM,
+            Math.min(1, Math.min(availW / contentW, availH / contentH)),
+          );
+          const cx = (minX + maxX) * 0.5;
+          const cy = (minY + maxY) * 0.5;
+          const targetScreenY = topSafe + availH * 0.5;
+          return {
+            x: -cx * fitZoom,
+            y: targetScreenY - vh * 0.5 - cy * fitZoom,
+            zoom: fitZoom,
+          };
+        }
       }
       return { ...board.camera };
     };
@@ -662,8 +721,19 @@ export function WereqetBoard() {
     });
 
     const unsubStorage = subscribeWorkspaceStorage((externalStore) => {
+      dirtyStorageRef.current = false;
       setStore(externalStore);
     });
+
+    const applyHydratedCamera = (board: Board) => {
+      prevBoardIdRef.current = board.id;
+      const fitted = computeInitialCamera(board);
+      cameraRef.current = fitted;
+      lastZoomPctRef.current = Math.round(fitted.zoom * 100);
+      setZoomDisplay(fitted.zoom);
+      setCameraState(fitted);
+      applyCameraDom(fitted);
+    };
 
     const hash = window.location.hash;
     if (hash.startsWith("#b=")) {
@@ -675,10 +745,7 @@ export function WereqetBoard() {
             boards: [sharedBoard, ...initial.boards],
           };
           setStore(nextStore);
-          const fitted = computeInitialCamera(sharedBoard);
-          cameraRef.current = fitted;
-          setZoomDisplay(fitted.zoom);
-          applyCameraDom(fitted);
+          applyHydratedCamera(sharedBoard);
           saveWorkspace(nextStore);
           window.history.replaceState(null, "", window.location.pathname);
           toast(`Opened shared board “${sharedBoard.name}”`);
@@ -689,10 +756,7 @@ export function WereqetBoard() {
           const active =
             initial.boards.find((b) => b.id === initial.activeBoardId) ??
             initial.boards[0];
-          const fitted = computeInitialCamera(active);
-          cameraRef.current = fitted;
-          setZoomDisplay(fitted.zoom);
-          applyCameraDom(fitted);
+          applyHydratedCamera(active);
         }
         setHydrated(true);
       });
@@ -701,10 +765,7 @@ export function WereqetBoard() {
       const active =
         initial.boards.find((b) => b.id === initial.activeBoardId) ??
         initial.boards[0];
-      const fitted = computeInitialCamera(active);
-      cameraRef.current = fitted;
-      setZoomDisplay(fitted.zoom);
-      applyCameraDom(fitted);
+      applyHydratedCamera(active);
       setHydrated(true);
     }
 
@@ -715,6 +776,9 @@ export function WereqetBoard() {
       if (persistCameraDebounced.current) {
         window.clearTimeout(persistCameraDebounced.current);
       }
+      if (cameraStateTimerRef.current) {
+        window.clearTimeout(cameraStateTimerRef.current);
+      }
       if (rafIdRef.current !== null) {
         window.cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;
@@ -722,9 +786,10 @@ export function WereqetBoard() {
     };
   }, [applyCameraDom, renderFrameToDom]);
 
-  // Persist workspace safely with quota warning & unload flush
+  // Persist workspace safely with quota warning & unload flush (only when dirty!)
   const flushSaveNow = React.useCallback(() => {
-    if (!hydrated) return;
+    if (!hydrated || !dirtyStorageRef.current) return;
+    dirtyStorageRef.current = false;
     const current = storeRef.current;
     const liveBoard = getLiveActiveBoard();
     const nextStore: WorkspaceStore = {
@@ -743,6 +808,8 @@ export function WereqetBoard() {
   React.useEffect(() => {
     if (!hydrated) return;
     const handle = window.setTimeout(() => {
+      if (!dirtyStorageRef.current) return;
+      dirtyStorageRef.current = false;
       const res = saveWorkspace(store);
       if (!res.ok && res.quotaExceeded && !quotaWarnedRef.current) {
         quotaWarnedRef.current = true;
@@ -767,7 +834,7 @@ export function WereqetBoard() {
     const engine = engineRef.current;
     if (!engine) return;
     engine.syncFromNotes(activeBoard.notes);
-    renderFrameToDom(true);
+    renderFrameToDom(false);
     wakeLoop();
   }, [
     activeBoard.id,
@@ -906,17 +973,24 @@ export function WereqetBoard() {
     [],
   );
 
-  // Keep air-layer canvas sized to crisp DPR and camera centered on window resize
+  // Keep air-layer & ink-overlay canvases sized to crisp DPR and camera centered on window resize
   React.useEffect(() => {
     const syncSize = () => {
       const desk = deskRef.current;
       const canvas = airCanvasRef.current;
-      if (desk && canvas) {
+      const inkCanvas = inkCanvasRef.current;
+      if (desk) {
         const dpr = Math.min(2, window.devicePixelRatio || 1);
         const w = desk.clientWidth;
         const h = desk.clientHeight;
-        canvas.width = Math.max(1, Math.floor(w * dpr));
-        canvas.height = Math.max(1, Math.floor(h * dpr));
+        if (canvas) {
+          canvas.width = Math.max(1, Math.floor(w * dpr));
+          canvas.height = Math.max(1, Math.floor(h * dpr));
+        }
+        if (inkCanvas) {
+          inkCanvas.width = Math.max(1, Math.floor(w * dpr));
+          inkCanvas.height = Math.max(1, Math.floor(h * dpr));
+        }
         setViewportSize({ width: w, height: h });
       }
       applyCameraDom(cameraRef.current);
@@ -948,8 +1022,20 @@ export function WereqetBoard() {
       };
       cameraRef.current = clamped;
       applyCameraDom(clamped);
-      setZoomDisplay(clamped.zoom);
-      setCameraState(clamped);
+
+      const nextPct = Math.round(clamped.zoom * 100);
+      if (nextPct !== lastZoomPctRef.current) {
+        lastZoomPctRef.current = nextPct;
+        setZoomDisplay(clamped.zoom);
+      }
+
+      // Throttle React cameraState updates (~80ms) so 100-note pan/zoom stays 60fps
+      if (!cameraStateTimerRef.current) {
+        cameraStateTimerRef.current = window.setTimeout(() => {
+          cameraStateTimerRef.current = null;
+          setCameraState({ ...cameraRef.current });
+        }, 80);
+      }
 
       const targetBoardId = activeBoardRef.current.id;
       if (persistCameraDebounced.current) {
@@ -958,6 +1044,7 @@ export function WereqetBoard() {
       persistCameraDebounced.current = window.setTimeout(() => {
         persistCameraDebounced.current = null;
         if (activeBoardRef.current.id !== targetBoardId) return;
+        setCameraState({ ...cameraRef.current });
         updateActiveBoard((b) => ({ ...b, camera: { ...cameraRef.current } }));
       }, 350);
     },
@@ -1025,12 +1112,12 @@ export function WereqetBoard() {
       maxY = Math.max(maxY, y + h);
     }
 
-    const padX = 120;
-    const padY = 140;
+    const padX = desk.clientWidth < 680 ? 24 : 96;
+    const padY = desk.clientWidth < 680 ? 96 : 132;
     const contentW = Math.max(240, maxX - minX + padX * 2);
     const contentH = Math.max(200, maxY - minY + padY * 2);
     const fitZoom = Math.max(
-      0.55,
+      MIN_ZOOM,
       Math.min(
         1.05,
         Math.min(desk.clientWidth / contentW, desk.clientHeight / contentH),
@@ -1124,26 +1211,48 @@ export function WereqetBoard() {
     [focusNoteDom, pushUndoSnapshot, updateActiveBoard, wakeLoop],
   );
 
+  const getExistingNoteRects = React.useCallback(() => {
+    const engine = engineRef.current;
+    const collapsedLead = collapsedLeadRef.current;
+    const rects: Array<{ x: number; y: number; w: number; h: number }> = [];
+    for (const n of activeBoardRef.current.notes) {
+      const lead = collapsedLead.get(n.id);
+      if (lead && lead !== n.id) continue;
+      const body = engine?.bodies.get(n.id);
+      rects.push({
+        x: body ? body.x : n.x,
+        y: body ? body.y : n.y,
+        w: body ? body.w : n.width,
+        h: body ? body.h : measuredHeightsRef.current.get(n.id) ?? 150,
+      });
+    }
+    return rects;
+  }, []);
+
   const handleAddNoteAtCenter = React.useCallback(() => {
     const cam = cameraRef.current;
-    const jitterX = (Math.random() - 0.5) * 64;
-    const jitterY = (Math.random() - 0.5) * 48;
-    createNoteAt(-cam.x / cam.zoom + jitterX, -cam.y / cam.zoom + jitterY);
-  }, [createNoteAt]);
+    const cx = -cam.x / cam.zoom;
+    const cy = -cam.y / cam.zoom;
+    const origin = findCollisionFreeOrigin(236, 130, cx, cy, getExistingNoteRects());
+    createNoteAt(origin.x + 118, origin.y + 56);
+  }, [createNoteAt, getExistingNoteRects]);
 
   const bringNoteToFront = React.useCallback(
     (noteId: string) => {
       updateActiveBoard((board) => {
-        const maxZ = board.notes.reduce((m, n) => Math.max(m, n.zOrder), 0);
-        const target = board.notes.find((n) => n.id === noteId);
+        let maxZ = 0;
+        let target: Note | undefined;
+        for (const n of board.notes) {
+          if (n.zOrder > maxZ) maxZ = n.zOrder;
+          if (n.id === noteId) target = n;
+        }
         if (!target || target.zOrder === maxZ) return board;
         const updated = board.notes.map((n) =>
           n.id === noteId ? { ...n, zOrder: maxZ + 1 } : n,
         );
         return {
           ...board,
-          notes:
-            maxZ > board.notes.length + 24 ? normalizeZOrders(updated) : updated,
+          notes: maxZ > 10000 ? normalizeZOrders(updated) : updated,
         };
       });
     },
@@ -1493,6 +1602,105 @@ export function WereqetBoard() {
     [announce, pushUndoSnapshot, updateActiveBoard],
   );
 
+  const handleInsertChecklistForNote = React.useCallback(
+    (noteId: string) => {
+      const note = activeBoardRef.current.notes.find((n) => n.id === noteId);
+      if (!note) return;
+      const trimmed = note.text;
+      const prefix =
+        trimmed.length === 0
+          ? "- [ ] "
+          : trimmed.endsWith("\n")
+            ? "- [ ] "
+            : "\n- [ ] ";
+      handleChangeText(noteId, `${trimmed}${prefix}`);
+      if (editingNoteIdRef.current !== noteId) {
+        handleStartEdit(noteId);
+      }
+    },
+    [handleChangeText, handleStartEdit],
+  );
+
+  const handleInsertDiagramForNote = React.useCallback(
+    (noteId: string) => {
+      const note = activeBoardRef.current.notes.find((n) => n.id === noteId);
+      if (!note) return;
+      const trimmed = note.text;
+      const snippet = "```mermaid\nflowchart LR\n  A[Start] --> B[Next]\n```";
+      const nextText = trimmed.trim().length === 0 ? snippet : `${trimmed}\n\n${snippet}`;
+      handleChangeText(noteId, nextText);
+      if (editingNoteIdRef.current !== noteId) {
+        handleStartEdit(noteId);
+      }
+    },
+    [handleChangeText, handleStartEdit],
+  );
+
+  const handleKeyboardResize = React.useCallback(
+    (noteId: string, deltaPx: number) => {
+      const note = activeBoardRef.current.notes.find((n) => n.id === noteId);
+      if (!note) return;
+      const nextWidth = Math.round(
+        Math.max(NOTE_MIN_WIDTH, Math.min(NOTE_MAX_WIDTH, note.width + deltaPx)),
+      );
+      if (nextWidth === note.width) return;
+      pushUndoSnapshot();
+      const body = engineRef.current?.bodies.get(noteId);
+      if (body) body.w = nextWidth;
+      updateActiveBoard((b) => ({
+        ...b,
+        notes: b.notes.map((n) => (n.id === noteId ? { ...n, width: nextWidth } : n)),
+      }));
+      announce(`Resized note width to ${nextWidth} pixels`);
+    },
+    [announce, pushUndoSnapshot, updateActiveBoard],
+  );
+
+  const createConnectorBetween = React.useCallback(
+    (fromId: string, toId: string) => {
+      if (fromId === toId) return;
+      const existing = (activeBoardRef.current.connectors ?? []).find(
+        (c) => c.fromId === fromId && c.toId === toId,
+      );
+      if (existing) {
+        setSelectedConnectorId(existing.id);
+        return;
+      }
+      pushUndoSnapshot();
+      const conn: Connector = {
+        id: createId("conn"),
+        fromId,
+        toId,
+        color: "ink",
+      };
+      updateActiveBoard((b) => ({
+        ...b,
+        connectors: [...(b.connectors ?? []), conn],
+      }));
+      setSelectedConnectorId(conn.id);
+      wereqetAudio.playSnap(0.75);
+      announce("Connected notes with elastic ink arrow");
+    },
+    [announce, pushUndoSnapshot, updateActiveBoard],
+  );
+
+  const handleKeyboardConnect = React.useCallback(
+    (noteId: string) => {
+      const fromId = pendingConnectFromIdRef.current;
+      if (!fromId) {
+        setPendingConnectFromId(noteId);
+        announce("Link mode started. Select or press Enter on another note to connect, or press Escape to cancel.");
+      } else if (fromId === noteId) {
+        setPendingConnectFromId(null);
+        announce("Cancelled note linking");
+      } else {
+        createConnectorBetween(fromId, noteId);
+        setPendingConnectFromId(null);
+      }
+    },
+    [announce, createConnectorBetween],
+  );
+
   const handleInsertTemplate = React.useCallback(
     (templateId: TemplateId) => {
       wereqetAudio.unlock();
@@ -1500,24 +1708,51 @@ export function WereqetBoard() {
       const cam = cameraRef.current;
       const cx = -cam.x / cam.zoom;
       const cy = -cam.y / cam.zoom;
+      const obstacles = getExistingNoteRects();
 
       let createdIds: string[] = [];
       let editId: string | null = null;
+      let spawnedNotes: Note[] = [];
 
       updateActiveBoard((board) => {
-        const normalized = normalizeZOrders(board.notes);
-        const tpl = instantiateTemplate(templateId, cx, cy, normalized.length + 1);
+        const maxZ = board.notes.reduce((m, n) => Math.max(m, n.zOrder), 0);
+        const tpl = instantiateTemplate(templateId, cx, cy, maxZ + 1, obstacles);
         createdIds = tpl.notes.map((n) => n.id);
         editId = tpl.autoEditId;
+        spawnedNotes = tpl.notes;
         return {
           ...board,
-          notes: [...normalized, ...tpl.notes],
+          notes: [...board.notes, ...tpl.notes],
           clusters: { ...board.clusters, ...tpl.clusters },
         };
       });
 
       setInkMode("off");
+      setPendingConnectFromId(null);
       if (createdIds.length > 0) {
+        // Ensure newly spawned collision-free template is comfortably inside the viewport
+        const desk = deskRef.current;
+        if (desk && spawnedNotes.length > 0) {
+          const minX = Math.min(...spawnedNotes.map((n) => n.x));
+          const minY = Math.min(...spawnedNotes.map((n) => n.y));
+          const maxX = Math.max(...spawnedNotes.map((n) => n.x + n.width));
+          const maxY = Math.max(...spawnedNotes.map((n) => n.y + 260));
+          const vw = desk.clientWidth;
+          const vh = desk.clientHeight;
+          const sLeft = vw * 0.5 + cam.x + minX * cam.zoom;
+          const sRight = vw * 0.5 + cam.x + maxX * cam.zoom;
+          const sTop = vh * 0.5 + cam.y + minY * cam.zoom;
+          const sBottom = vh * 0.5 + cam.y + maxY * cam.zoom;
+          if (sLeft < 24 || sRight > vw - 24 || sTop < 76 || sBottom > vh - 110) {
+            const tx = (minX + maxX) * 0.5;
+            const ty = (minY + maxY) * 0.5;
+            setCamera({
+              x: -tx * cam.zoom,
+              y: -ty * cam.zoom,
+              zoom: cam.zoom,
+            });
+          }
+        }
         setSelectedNoteIds(new Set([createdIds[0]]));
         setEditingNoteId(editId);
         window.requestAnimationFrame(() => {
@@ -1529,7 +1764,7 @@ export function WereqetBoard() {
       }
       wereqetAudio.playSnap(0.7);
     },
-    [pushUndoSnapshot, updateActiveBoard, wakeLoop],
+    [getExistingNoteRects, pushUndoSnapshot, setCamera, updateActiveBoard, wakeLoop],
   );
 
   const handleUpdateConnectorLabel = React.useCallback(
@@ -1715,6 +1950,16 @@ export function WereqetBoard() {
       e.stopPropagation();
       wereqetAudio.unlock();
 
+      // Complete click/keyboard link mode if awaiting a target note
+      if (pendingConnectFromIdRef.current) {
+        const fromId = pendingConnectFromIdRef.current;
+        setPendingConnectFromId(null);
+        if (fromId !== noteId) {
+          createConnectorBetween(fromId, noteId);
+          return;
+        }
+      }
+
       if (e.shiftKey) {
         setSelectedNoteIds((prev) => {
           const next = new Set(prev);
@@ -1742,7 +1987,7 @@ export function WereqetBoard() {
         altKey: e.altKey,
       };
     },
-    [bringNoteToFront],
+    [bringNoteToFront, createConnectorBetween],
   );
 
   const handleDeskPointerDown = React.useCallback(
@@ -2252,6 +2497,7 @@ export function WereqetBoard() {
     (boardId: string) => {
       if (boardId === activeBoardRef.current.id) return;
       commitLiveBoardToStore();
+      dirtyStorageRef.current = true;
       setStore((prev) => ({ ...prev, activeBoardId: boardId }));
     },
     [commitLiveBoardToStore],
@@ -2259,6 +2505,7 @@ export function WereqetBoard() {
 
   const handleCreateBoard = React.useCallback(() => {
     commitLiveBoardToStore();
+    dirtyStorageRef.current = true;
     const fresh = createBlankBoard(getNextBoardName(storeRef.current.boards));
     setStore((prev) => ({
       ...prev,
@@ -2270,6 +2517,7 @@ export function WereqetBoard() {
 
   const handleDuplicateBoard = React.useCallback(() => {
     const live = getLiveActiveBoard();
+    dirtyStorageRef.current = true;
     const copy: Board = {
       ...live,
       id: createId("board"),
@@ -2297,6 +2545,7 @@ export function WereqetBoard() {
   const handleRenameBoard = React.useCallback((boardId: string, name: string) => {
     const clean = name.trim().slice(0, BOARD_NAME_MAX_LENGTH);
     if (!clean) return;
+    dirtyStorageRef.current = true;
     setStore((prev) => ({
       ...prev,
       boards: prev.boards.map((b) =>
@@ -2312,6 +2561,7 @@ export function WereqetBoard() {
     if (deletedIndex === -1) return;
     const deletedBoard = current.boards[deletedIndex];
 
+    dirtyStorageRef.current = true;
     historyRef.current.clearBoard(boardId);
     setStore((prev) => {
       if (prev.boards.length <= 1) return prev;
@@ -2347,7 +2597,8 @@ export function WereqetBoard() {
 
   const handleResetStarter = React.useCallback(() => {
     commitLiveBoardToStore();
-    const starter = createStarterBoard();
+    dirtyStorageRef.current = true;
+    const starter = createStarterBoard({ freshId: true });
     setStore((prev) => ({
       ...prev,
       activeBoardId: starter.id,
@@ -2414,6 +2665,7 @@ export function WereqetBoard() {
           toast("Invalid Wereqet board JSON file");
           return;
         }
+        dirtyStorageRef.current = true;
         setStore((prev) => ({
           ...prev,
           activeBoardId: imported.id,
@@ -2546,7 +2798,10 @@ export function WereqetBoard() {
         e.preventDefault();
         zoomAtPoint(1 / ZOOM_STEP_FACTOR);
       } else if (key === "Escape") {
-        if (inkModeRef.current !== "off") {
+        if (pendingConnectFromIdRef.current) {
+          setPendingConnectFromId(null);
+          announce("Cancelled note linking");
+        } else if (inkModeRef.current !== "off") {
           setInkMode("off");
         } else if (editingNoteIdRef.current) {
           setEditingNoteId(null);
@@ -2710,6 +2965,48 @@ export function WereqetBoard() {
 
   const multiSelectCount = selectedNoteIds.size;
 
+  // Compute screen-space anchor rect for the viewport-clamped floating SelectedNoteToolbar
+  const selectedToolbarInfo = React.useMemo(() => {
+    if (multiSelectCount !== 1 || draggingNoteId) return null;
+    const [onlyId] = selectedNoteIds;
+    if (!onlyId || hiddenInStackIds.has(onlyId)) return null;
+    const note = activeBoard.notes.find((n) => n.id === onlyId);
+    if (!note) return null;
+    const body = engineRef.current?.bodies.get(onlyId);
+    const nx = body ? body.x : note.x;
+    const ny = body ? body.y : note.y;
+    const nw = body ? body.w : note.width;
+    const nh = body ? body.h : measuredHeightsRef.current.get(onlyId) ?? 144;
+    const cam = cameraState;
+    const left = viewportSize.width * 0.5 + cam.x + nx * cam.zoom;
+    const top = viewportSize.height * 0.5 + cam.y + ny * cam.zoom;
+    const width = nw * cam.zoom;
+    const height = nh * cam.zoom;
+    return {
+      note,
+      anchorRect: {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+        width,
+        height,
+      },
+      preferBottom: notesUnderClusterLabel.has(note.id),
+      isClustered: Boolean(note.clusterId && clusteredIds.has(note.clusterId)),
+    };
+  }, [
+    activeBoard.notes,
+    cameraState,
+    clusteredIds,
+    draggingNoteId,
+    hiddenInStackIds,
+    multiSelectCount,
+    notesUnderClusterLabel,
+    selectedNoteIds,
+    viewportSize,
+  ]);
+
   return (
     <div className="wereqet-app">
       <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
@@ -2750,8 +3047,23 @@ export function WereqetBoard() {
         onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
-      {/* Multi-select batch action bar */}
-      {multiSelectCount > 1 ? (
+      {/* Keyboard/click link mode banner, multi-select batch bar, or off-screen recovery pill */}
+      {pendingConnectFromId ? (
+        <div
+          className="wereqet-floating-banner"
+          role="status"
+          aria-live="polite"
+        >
+          <span>Select another note to connect</span>
+          <button
+            type="button"
+            className="wereqet-note-tool-btn"
+            onClick={() => setPendingConnectFromId(null)}
+          >
+            Cancel
+          </button>
+        </div>
+      ) : multiSelectCount > 1 ? (
         <div
           className="wereqet-floating-banner"
           role="toolbar"
@@ -2883,10 +3195,6 @@ export function WereqetBoard() {
                 key={note.id}
                 note={note}
                 selected={isSelected}
-                showToolbar={isSelected && multiSelectCount === 1}
-                toolbarSide={
-                  notesUnderClusterLabel.has(note.id) ? "bottom" : "top"
-                }
                 editing={editingNoteId === note.id}
                 dragging={draggingNoteId === note.id}
                 isClustered={Boolean(
@@ -2895,16 +3203,18 @@ export function WereqetBoard() {
                 collapsedStackCount={stackLeadCounts.get(note.id) ?? 0}
                 hiddenInStack={hiddenInStackIds.has(note.id)}
                 connectTarget={connectTargetId === note.id}
+                pendingConnectFromId={pendingConnectFromId}
                 registerElement={registerNoteElement}
                 onPointerDown={handleNotePointerDown}
                 onStartResize={handleStartResize}
+                onKeyboardResize={handleKeyboardResize}
                 onStartConnect={handleStartConnect}
+                onKeyboardConnect={handleKeyboardConnect}
                 onExpandStack={handleToggleCollapseCluster}
                 onSelect={handleSelectSingleNote}
                 onStartEdit={handleStartEdit}
                 onStopEdit={handleStopEdit}
                 onChangeText={handleChangeText}
-                onChangeTone={handleChangeTone}
                 onTogglePin={handleTogglePin}
                 onPeel={handlePeel}
                 onDuplicate={handleDuplicate}
@@ -2914,7 +3224,31 @@ export function WereqetBoard() {
             );
           })}
         </div>
+
+        {/* Dedicated over-note ink canvas so freehand desk annotations render above paper cards */}
+        <canvas ref={inkCanvasRef} className="wereqet-ink-canvas" aria-hidden="true" />
       </main>
+
+      {/* Viewport-clamped floating contextual toolbar for the selected note */}
+      {selectedToolbarInfo ? (
+        <SelectedNoteToolbar
+          note={selectedToolbarInfo.note}
+          editing={editingNoteId === selectedToolbarInfo.note.id}
+          isClustered={selectedToolbarInfo.isClustered}
+          anchorRect={selectedToolbarInfo.anchorRect}
+          viewport={viewportSize}
+          preferBottom={selectedToolbarInfo.preferBottom}
+          onChangeTone={handleChangeTone}
+          onStartEdit={handleStartEdit}
+          onStopEdit={handleStopEdit}
+          onTogglePin={handleTogglePin}
+          onInsertChecklist={handleInsertChecklistForNote}
+          onInsertDiagram={handleInsertDiagramForNote}
+          onPeel={handlePeel}
+          onDuplicate={handleDuplicate}
+          onDelete={handleDeleteNote}
+        />
+      ) : null}
 
       <Minimap
         board={activeBoard}

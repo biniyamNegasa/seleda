@@ -1,11 +1,13 @@
 import { createId, type Board } from "./types.ts";
 
-export function createStarterBoard(): Board {
+export const DEFAULT_STARTER_BOARD_ID = "board_studio_desk";
+
+export function createStarterBoard(options?: { freshId?: boolean }): Board {
   const now = Date.now();
   const clusterId = "c_studio_desk";
 
   return {
-    id: createId("board"),
+    id: options?.freshId ? createId("board") : DEFAULT_STARTER_BOARD_ID,
     name: "Studio Desk",
     updatedAt: now,
     camera: { x: 0, y: 0, zoom: 1 },
@@ -22,7 +24,7 @@ export function createStarterBoard(): Board {
         id: "n_flick_me",
         text: "Flick me ->\n\nToss this note toward the cluster on the right — or drop it right on top of another sheet to stick them together.",
         x: -380,
-        y: -76,
+        y: -116,
         width: 236,
         angle: -1.4,
         tone: "butter",
@@ -59,7 +61,7 @@ export function createStarterBoard(): Board {
         createdAt: now + 2,
       },
       {
-        id: "n_cluster_capture",
+        id: "n_capture_hint",
         text: "Double-click anywhere on the desk — or press N — to drop a fresh sheet and start writing.",
         x: 32,
         y: 64,
@@ -75,7 +77,7 @@ export function createStarterBoard(): Board {
         id: "n_pinned_anchor",
         text: "Color anchor\n\nPinned notes stay tacked down — and pull loose notes of the same color right to them when you click Group (G).",
         x: -362,
-        y: 118,
+        y: 126,
         width: 232,
         angle: 0.5,
         tone: "slate",

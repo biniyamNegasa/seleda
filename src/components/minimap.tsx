@@ -192,6 +192,8 @@ export const Minimap = React.memo(function Minimap({
             ref={canvasRef}
             width={MAP_W}
             height={MAP_H}
+            role="img"
+            aria-label="Spatial board overview map"
             className="wereqet-minimap-canvas"
             style={{ width: `${MAP_W}px`, height: `${MAP_H}px` }}
             onPointerDown={(e) => {

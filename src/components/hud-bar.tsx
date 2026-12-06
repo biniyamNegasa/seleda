@@ -193,7 +193,8 @@ export function HudBar({
             type="file"
             accept="application/json,.json"
             className="visually-hidden"
-            aria-label="Import Wereqet board JSON file"
+            tabIndex={-1}
+            aria-hidden="true"
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) {
@@ -396,7 +397,7 @@ export function HudBar({
       </header>
 
       {/* Bottom-Center Quiet Dock */}
-      <div className="wereqet-hud-bottom">
+      <nav className="wereqet-hud-bottom" aria-label="Desk controls">
         {/* Contextual Ink Pen Controls — visible only while drawing/erasing */}
         {inkMode !== "off" ? (
           <div
@@ -495,7 +496,7 @@ export function HudBar({
           <Menu>
             <MenuTrigger
               className="wereqet-hud-btn"
-              aria-label="Insert diagram or note template"
+              aria-label="Templates: insert diagram or note"
             >
               <svg
                 width="15"
@@ -616,7 +617,7 @@ export function HudBar({
             <ToolbarButton
               className="wereqet-hud-btn"
               onClick={onResetView}
-              aria-label={`Zoom ${Math.round(zoom * 100)} percent. Reset view`}
+              aria-label={`${Math.round(zoom * 100)}% zoom — reset and fit view`}
               style={{ minWidth: "52px", padding: "0 6px" }}
             >
               <span className="wereqet-mono-tag" style={{ color: "var(--ink-primary)" }}>
@@ -654,7 +655,7 @@ export function HudBar({
           <kbd className="wereqet-kbd">I</kbd> ink pen ·{" "}
           <kbd className="wereqet-kbd">G</kbd> group loose notes
         </div>
-      </div>
+      </nav>
     </>
   );
 }
