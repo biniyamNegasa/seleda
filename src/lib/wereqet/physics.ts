@@ -1,4 +1,11 @@
-import { createId, type Note } from "./types.ts";
+import {
+  createId,
+  PAPER_TONE_MAP,
+  PAPER_TONES,
+  type ClusterMeta,
+  type Note,
+  type PaperTone,
+} from "./types.ts";
 
 export const SNAP_PREVIEW_RADIUS = 48;
 export const SNAP_CAPTURE_RADIUS = 28;
@@ -9,6 +16,8 @@ const CLUSTER_STIFFNESS = 240;
 const CLUSTER_DAMPING = 22;
 const SNAP_SPRING_STIFFNESS = 340;
 const SNAP_SPRING_DAMPING = 26;
+const GATHER_SPRING_STIFFNESS = 460;
+const GATHER_SPRING_DAMPING = 30;
 
 export interface BodyState {
   id: string;
@@ -24,19 +33,29 @@ export interface BodyState {
   flutterYaw: number;
   w: number;
   h: number;
+  tone: PaperTone;
   pinned: boolean;
   clusterId: string | null;
   flutterPhase: number;
   snapCooldown: number;
-  /** Spring settle target after a magnetic snap or cluster settle */
+  /** Spring settle target after a magnetic snap, cluster settle, or Group swoop */
   snapTargetX: number | null;
   snapTargetY: number | null;
+  /** True when settling via brisk Group-by-color swoop spring */
+  gatherSpring: boolean;
+}
+
+export interface OverlapRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface MagneticCandidate {
   sourceId: string;
   targetId: string;
-  edge: "left" | "right" | "top" | "bottom";
+  edge: "left" | "right" | "top" | "bottom" | "overlap";
   gap: number;
   strength: number; // 0..1
   snapX: number;
@@ -50,6 +69,8 @@ export interface MagneticCandidate {
   by1: number;
   bx2: number;
   by2: number;
+  /** Overlap region in world coordinates when edge === "overlap" */
+  overlapRect?: OverlapRect;
 }
 
 export type AirEffect =
@@ -63,6 +84,15 @@ export type AirEffect =
       maxAge: number;
     }
   | {
+      type: "bond";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      age: number;
+      maxAge: number;
+    }
+  | {
       type: "peel";
       x: number;
       y: number;
@@ -70,7 +100,7 @@ export type AirEffect =
       maxAge: number;
     }
   | {
-      type: "gust";
+      type: "swoop";
       x: number;
       y: number;
       vx: number;
@@ -115,10 +145,14 @@ export interface PhysicsCallbacks {
     newClusterId: string | null,
     removedClusterIds?: string[],
   ) => void;
+  onGroupLayout?: (
+    updates: PositionCommit[],
+    clusters: Record<string, ClusterMeta>,
+  ) => void;
   onFlickLaunch: (noteId: string, speed: number) => void;
   onSnap: (intensity: number, sourceId: string, targetId: string) => void;
   onPeel: (noteId: string) => void;
-  onGust: (strength: number) => void;
+  onGather?: (movedCount: number) => void;
 }
 
 export function computePaperShadow(z: number, isNight: boolean): string {
@@ -127,12 +161,10 @@ export function computePaperShadow(z: number, isNight: boolean): string {
   const lx = isNight ? 0.25 : 1.0;
   const ly = isNight ? 1.35 : 1.15;
 
-  // Tight contact shadow that softens as paper lifts
   const contactAlpha = (isNight ? 0.34 : 0.11) * Math.max(0.18, 1 - clamped * 0.72);
   const contactBlur = 2 + clamped * 4;
   const contactY = 1 + clamped * 2;
 
-  // Directional soft elevated shadow
   const ox = lx * (1.8 + clamped * 26);
   const oy = ly * (3.2 + clamped * 32);
   const blur = 8 + clamped * 34;
@@ -171,11 +203,9 @@ export class PaperPhysicsEngine {
   public activeDrag: ActiveDrag | null = null;
   public activeCue: MagneticCandidate | null = null;
   public effects: AirEffect[] = [];
-  public breezeEnabled = false;
   public reducedMotion = false;
   public time = 0;
 
-  private breezeStreamTimer = 0;
   private pendingCommit = false;
   private callbacks: PhysicsCallbacks;
 
@@ -192,8 +222,8 @@ export class PaperPhysicsEngine {
         existing.pinned = note.pinned;
         existing.clusterId = note.clusterId;
         existing.angle = note.angle;
+        existing.tone = note.tone;
         existing.w = note.width;
-        // Only overwrite x/y if not actively being dragged or gliding
         const isMoving =
           this.activeDrag?.leadId === note.id ||
           this.activeDrag?.siblings.has(note.id) ||
@@ -204,27 +234,7 @@ export class PaperPhysicsEngine {
           existing.y = note.y;
         }
       } else {
-        this.bodies.set(note.id, {
-          id: note.id,
-          x: note.x,
-          y: note.y,
-          vx: 0,
-          vy: 0,
-          z: 0,
-          vz: 0,
-          rx: 0,
-          ry: 0,
-          angle: note.angle,
-          flutterYaw: 0,
-          w: note.width,
-          h: 132,
-          pinned: note.pinned,
-          clusterId: note.clusterId,
-          flutterPhase: Math.random() * Math.PI * 2,
-          snapCooldown: 0,
-          snapTargetX: null,
-          snapTargetY: null,
-        });
+        this.bodies.set(note.id, this.createBodyFromNote(note));
       }
     }
 
@@ -233,6 +243,77 @@ export class PaperPhysicsEngine {
         this.bodies.delete(id);
       }
     }
+  }
+
+  /**
+   * Unconditionally halts active motion/springs and snaps all bodies to the exact
+   * restored note state (used by Undo/Redo so mid-flight motion never overrides history).
+   */
+  public resetToNotes(notes: Note[]): void {
+    this.activeDrag = null;
+    this.activeCue = null;
+    this.effects = [];
+    this.pendingCommit = false;
+
+    const seen = new Set<string>();
+    for (const note of notes) {
+      seen.add(note.id);
+      const existing = this.bodies.get(note.id);
+      if (existing) {
+        existing.x = note.x;
+        existing.y = note.y;
+        existing.vx = 0;
+        existing.vy = 0;
+        existing.z = 0;
+        existing.vz = 0;
+        existing.rx = 0;
+        existing.ry = 0;
+        existing.flutterYaw = 0;
+        existing.angle = note.angle;
+        existing.tone = note.tone;
+        existing.w = note.width;
+        existing.pinned = note.pinned;
+        existing.clusterId = note.clusterId;
+        existing.snapCooldown = 0;
+        existing.snapTargetX = null;
+        existing.snapTargetY = null;
+        existing.gatherSpring = false;
+      } else {
+        this.bodies.set(note.id, this.createBodyFromNote(note));
+      }
+    }
+
+    for (const id of this.bodies.keys()) {
+      if (!seen.has(id)) {
+        this.bodies.delete(id);
+      }
+    }
+  }
+
+  private createBodyFromNote(note: Note): BodyState {
+    return {
+      id: note.id,
+      x: note.x,
+      y: note.y,
+      vx: 0,
+      vy: 0,
+      z: 0,
+      vz: 0,
+      rx: 0,
+      ry: 0,
+      angle: note.angle,
+      flutterYaw: 0,
+      w: note.width,
+      h: 132,
+      tone: note.tone,
+      pinned: note.pinned,
+      clusterId: note.clusterId,
+      flutterPhase: Math.random() * Math.PI * 2,
+      snapCooldown: 0,
+      snapTargetX: null,
+      snapTargetY: null,
+      gatherSpring: false,
+    };
   }
 
   public updateBodyDimensions(id: string, w: number, h: number): void {
@@ -256,7 +337,6 @@ export class PaperPhysicsEngine {
     return updates;
   }
 
-  /** Immediately commits any uncommitted positions (e.g., when turning off Breeze or switching boards). */
   public flushCommit(): void {
     if (this.pendingCommit) {
       this.pendingCommit = false;
@@ -276,7 +356,7 @@ export class PaperPhysicsEngine {
     }
   }
 
-  /** Keyboard nudge for accessibility; supports single or multi-selected notes and checks magnetic snap. */
+  /** Keyboard nudge for accessibility; supports single or multi-selected notes and checks magnetic snap/overlap. */
   public nudgeNotes(ids: string[], dx: number, dy: number): void {
     const groupSet = new Set<string>();
     for (const id of ids) {
@@ -301,6 +381,7 @@ export class PaperPhysicsEngine {
       m.y += dy;
       m.snapTargetX = null;
       m.snapTargetY = null;
+      m.gatherSpring = false;
       updates.push({ id: m.id, x: m.x, y: m.y });
     }
 
@@ -323,6 +404,338 @@ export class PaperPhysicsEngine {
     this.nudgeNotes([id], dx, dy);
   }
 
+  /**
+   * Snappily groups only lonely (unclustered) notes by paper tone, leaving all existing
+   * multi-note clusters completely untouched:
+   * - Pinned lonely notes stay anchored in place and pull loose same-color notes to them.
+   * - Unpinned lonely notes with >= 2 of the same tone gather into tidy clusters in open space.
+   * - A single lonely note with no same-color partner stays undisturbed.
+   */
+  public groupByTone(
+    viewportCenter: { x: number; y: number },
+    existingClusters: Record<string, ClusterMeta> = {},
+  ): number {
+    this.activeDrag = null;
+    this.activeCue = null;
+
+    const allBodies = Array.from(this.bodies.values());
+    if (allBodies.length === 0) return 0;
+
+    // 1. Identify existing multi-note clusters (>= 2 members) and keep them untouched
+    const clusterCounts = new Map<string, number>();
+    for (const b of allBodies) {
+      if (b.clusterId) {
+        clusterCounts.set(b.clusterId, (clusterCounts.get(b.clusterId) ?? 0) + 1);
+      }
+    }
+
+    const preservedClusterIds = new Set<string>();
+    for (const [cid, count] of clusterCounts) {
+      if (count >= 2) preservedClusterIds.add(cid);
+    }
+
+    const targets = new Map<string, { x: number; y: number; clusterId: string | null }>();
+    const nextClusters: Record<string, ClusterMeta> = {};
+    const occupied: Array<{ x: number; y: number; w: number; h: number }> = [];
+
+    for (const cid of preservedClusterIds) {
+      nextClusters[cid] = existingClusters[cid]
+        ? { ...existingClusters[cid] }
+        : { id: cid, label: "" };
+    }
+
+    const lonelyBodies: BodyState[] = [];
+    for (const b of allBodies) {
+      if (b.clusterId && preservedClusterIds.has(b.clusterId)) {
+        // Already in a group — keep completely untouched!
+        targets.set(b.id, { x: b.x, y: b.y, clusterId: b.clusterId });
+        occupied.push({ x: b.x, y: b.y, w: b.w, h: b.h });
+      } else {
+        lonelyBodies.push(b);
+      }
+    }
+
+    if (lonelyBodies.length < 2) return 0;
+
+    // 2. Partition lonely notes by paper tone
+    const byTone = new Map<PaperTone, BodyState[]>();
+    for (const toneInfo of PAPER_TONES) {
+      byTone.set(toneInfo.id, []);
+    }
+    for (const b of lonelyBodies) {
+      const list = byTone.get(b.tone);
+      if (list) list.push(b);
+      else byTone.set(b.tone, [b]);
+    }
+
+    // Reserve bounding boxes of lone singleton colors & pinned lonely notes so new groups avoid them
+    for (const members of byTone.values()) {
+      if (members.length === 1) {
+        const solo = members[0];
+        targets.set(solo.id, { x: solo.x, y: solo.y, clusterId: null });
+        occupied.push({ x: solo.x, y: solo.y, w: solo.w, h: solo.h });
+      } else if (members.length >= 2) {
+        for (const m of members) {
+          if (m.pinned) {
+            occupied.push({ x: m.x, y: m.y, w: m.w, h: m.h });
+          }
+        }
+      }
+    }
+
+    const overlapsOccupied = (x: number, y: number, w: number, h: number, pad = 16): boolean => {
+      for (const r of occupied) {
+        if (
+          x - pad < r.x + r.w &&
+          x + w + pad > r.x &&
+          y - pad < r.y + r.h &&
+          y + h + pad > r.y
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const layoutClusterLocal = (
+      members: BodyState[],
+    ): {
+      positions: Map<string, { x: number; y: number }>;
+      totalW: number;
+      totalH: number;
+    } => {
+      const positions = new Map<string, { x: number; y: number }>();
+      const cols = members.length <= 1 ? 1 : 2;
+      const colWidths: number[] = Array(cols).fill(0);
+      for (let i = 0; i < members.length; i++) {
+        const col = i % cols;
+        colWidths[col] = Math.max(colWidths[col], members[i].w);
+      }
+
+      const colX: number[] = [];
+      let accumX = 0;
+      for (let c = 0; c < cols; c++) {
+        colX.push(accumX);
+        accumX += colWidths[c] + SEAM_GAP;
+      }
+
+      const colY = Array(cols).fill(0);
+      for (let i = 0; i < members.length; i++) {
+        const b = members[i];
+        let col = 0;
+        if (cols > 1 && colY[1] < colY[0]) {
+          col = 1;
+        }
+        positions.set(b.id, { x: colX[col], y: colY[col] });
+        colY[col] += b.h + SEAM_GAP;
+      }
+
+      const totalW = Math.max(0, accumX - SEAM_GAP);
+      const totalH = Math.max(0, Math.max(...colY) - SEAM_GAP);
+      return { positions, totalW, totalH };
+    };
+
+    const freeToneGroups: Array<{ tone: PaperTone; members: BodyState[] }> = [];
+    let anyGroupable = false;
+
+    // 3. First handle lonely color groups that have a pinned anchor
+    for (const [tone, members] of byTone) {
+      if (members.length < 2) continue;
+
+      const pinned = members.filter((b) => b.pinned);
+      const unpinned = members.filter((b) => !b.pinned);
+
+      if (pinned.length === 0) {
+        anyGroupable = true;
+        freeToneGroups.push({ tone, members });
+        continue;
+      }
+
+      if (unpinned.length === 0) {
+        // Only pinned notes of this tone exist — leave them untouched where tacked
+        for (const p of pinned) {
+          targets.set(p.id, { x: p.x, y: p.y, clusterId: null });
+        }
+        continue;
+      }
+
+      anyGroupable = true;
+
+      const anchor = [...pinned].sort((a, b) => a.y - b.y || a.x - b.x)[0];
+      const clusterId = createId("c");
+      nextClusters[clusterId] = {
+        id: clusterId,
+        label: PAPER_TONE_MAP[tone]?.label ?? tone,
+      };
+
+      for (const p of pinned) {
+        targets.set(p.id, { x: p.x, y: p.y, clusterId });
+      }
+
+      if (unpinned.length > 0) {
+        const { positions, totalW, totalH } = layoutClusterLocal(unpinned);
+        const candidates = [
+          { ox: anchor.x + anchor.w + SEAM_GAP, oy: anchor.y },
+          { ox: anchor.x - totalW - SEAM_GAP, oy: anchor.y },
+          { ox: anchor.x, oy: anchor.y + anchor.h + SEAM_GAP },
+          { ox: anchor.x, oy: anchor.y - totalH - SEAM_GAP },
+        ];
+        let chosen = candidates[0];
+        for (const cand of candidates) {
+          if (!overlapsOccupied(cand.ox, cand.oy, totalW, totalH, 6)) {
+            chosen = cand;
+            break;
+          }
+        }
+        for (const u of unpinned) {
+          const rel = positions.get(u.id)!;
+          const tx = Math.round(chosen.ox + rel.x);
+          const ty = Math.round(chosen.oy + rel.y);
+          targets.set(u.id, { x: tx, y: ty, clusterId });
+          occupied.push({ x: tx, y: ty, w: u.w, h: u.h });
+        }
+      }
+    }
+
+    if (!anyGroupable) return 0;
+
+    // 4. Place unanchored lonely color clusters into open desk space near viewportCenter
+    if (freeToneGroups.length > 0) {
+      freeToneGroups.sort((a, b) => b.members.length - a.members.length);
+
+      const CLUSTER_GAP_X = 52;
+      const CLUSTER_GAP_Y = 64;
+
+      for (const grp of freeToneGroups) {
+        const { positions, totalW, totalH } = layoutClusterLocal(grp.members);
+        // Prefer centroid of the group's own notes (clamped near viewportCenter) so notes don't fly needlessly far
+        let gx = 0;
+        let gy = 0;
+        for (const m of grp.members) {
+          gx += m.x + m.w * 0.5;
+          gy += m.y + m.h * 0.5;
+        }
+        gx /= grp.members.length;
+        gy /= grp.members.length;
+
+        const baseX = Math.round(gx - totalW * 0.5);
+        const baseY = Math.round(gy - totalH * 0.5);
+        const vpX = Math.round(viewportCenter.x - totalW * 0.5);
+        const vpY = Math.round(viewportCenter.y - totalH * 0.5);
+
+        // Try natural spots (own centroid, viewport center, then spiral offsets) until non-overlapping
+        const spotCandidates: Array<{ x: number; y: number }> = [
+          { x: baseX, y: baseY },
+          { x: vpX, y: vpY },
+        ];
+        for (let ring = 1; ring <= 6; ring++) {
+          const stepX = (totalW + CLUSTER_GAP_X) * ring;
+          const stepY = (totalH + CLUSTER_GAP_Y) * ring;
+          spotCandidates.push(
+            { x: vpX + stepX, y: vpY },
+            { x: vpX - stepX, y: vpY },
+            { x: vpX, y: vpY + stepY },
+            { x: vpX, y: vpY - stepY },
+            { x: vpX + stepX, y: vpY + stepY },
+            { x: vpX - stepX, y: vpY + stepY },
+            { x: vpX + stepX, y: vpY - stepY },
+            { x: vpX - stepX, y: vpY - stepY },
+          );
+        }
+
+        let origin = spotCandidates[0];
+        for (const cand of spotCandidates) {
+          if (!overlapsOccupied(cand.x, cand.y, totalW, totalH, 16)) {
+            origin = cand;
+            break;
+          }
+        }
+
+        const clusterId = createId("c");
+        nextClusters[clusterId] = {
+          id: clusterId,
+          label: PAPER_TONE_MAP[grp.tone]?.label ?? grp.tone,
+        };
+
+        for (const m of grp.members) {
+          const rel = positions.get(m.id)!;
+          const tx = Math.round(origin.x + rel.x);
+          const ty = Math.round(origin.y + rel.y);
+          targets.set(m.id, { x: tx, y: ty, clusterId });
+          occupied.push({ x: tx, y: ty, w: m.w, h: m.h });
+        }
+      }
+    }
+
+    // 5. Apply brisk gather springs + swoop air streamlines only to newly grouped lonely notes
+    let movedCount = 0;
+    const layoutUpdates: PositionCommit[] = [];
+
+    for (const body of allBodies) {
+      const target = targets.get(body.id);
+      if (!target) continue;
+
+      const wasInPreservedCluster = Boolean(
+        body.clusterId && preservedClusterIds.has(body.clusterId),
+      );
+      body.clusterId = target.clusterId;
+
+      const dist = Math.hypot(target.x - body.x, target.y - body.y);
+
+      if (!wasInPreservedCluster && dist > 2 && !body.pinned) {
+        movedCount++;
+        if (this.reducedMotion) {
+          body.x = target.x;
+          body.y = target.y;
+          body.vx = 0;
+          body.vy = 0;
+          body.snapTargetX = null;
+          body.snapTargetY = null;
+          body.gatherSpring = false;
+        } else {
+          body.snapTargetX = target.x;
+          body.snapTargetY = target.y;
+          body.gatherSpring = true;
+          const ux = (target.x - body.x) / dist;
+          const uy = (target.y - body.y) / dist;
+          const kick = Math.min(480, dist * 1.15);
+          body.vx = ux * kick;
+          body.vy = uy * kick;
+          body.z = Math.max(body.z, Math.min(0.65, 0.25 + dist / 900));
+          body.vz = 0.5;
+
+          this.effects.push({
+            type: "swoop",
+            x: body.x + body.w * 0.5,
+            y: body.y + body.h * 0.5,
+            vx: ux * (720 + Math.min(420, dist)),
+            vy: uy * (720 + Math.min(420, dist)),
+            length: Math.min(130, 55 + dist * 0.22),
+            age: 0,
+            maxAge: 0.34,
+            phase: body.flutterPhase,
+          });
+        }
+      } else if (!wasInPreservedCluster) {
+        body.snapTargetX = null;
+        body.snapTargetY = null;
+        body.gatherSpring = false;
+      }
+
+      layoutUpdates.push({
+        id: body.id,
+        x: target.x,
+        y: target.y,
+        clusterId: target.clusterId,
+      });
+    }
+
+    this.callbacks.onGroupLayout?.(layoutUpdates, nextClusters);
+    this.callbacks.onGather?.(movedCount);
+    this.pendingCommit = true;
+    return movedCount;
+  }
+
   public startDrag(
     noteId: string,
     worldX: number,
@@ -337,6 +750,7 @@ export class PaperPhysicsEngine {
     body.vy = 0;
     body.snapTargetX = null;
     body.snapTargetY = null;
+    body.gatherSpring = false;
 
     const isMultiSelect = Boolean(
       extraSelectedIds && extraSelectedIds.size > 1 && extraSelectedIds.has(noteId),
@@ -353,7 +767,6 @@ export class PaperPhysicsEngine {
       { offsetX: number; offsetY: number; isClusterSibling: boolean }
     >();
 
-    // Collect cluster siblings for lead note
     const followIds = new Set<string>();
     if (body.clusterId) {
       for (const other of this.bodies.values()) {
@@ -363,7 +776,6 @@ export class PaperPhysicsEngine {
       }
     }
 
-    // If multi-selecting, also include all other selected notes & their cluster siblings
     if (isMultiSelect && extraSelectedIds) {
       for (const selId of extraSelectedIds) {
         if (selId === body.id) continue;
@@ -385,6 +797,7 @@ export class PaperPhysicsEngine {
       if (!other) continue;
       other.snapTargetX = null;
       other.snapTargetY = null;
+      other.gatherSpring = false;
       siblings.set(other.id, {
         offsetX: other.x - body.x,
         offsetY: other.y - body.y,
@@ -423,12 +836,11 @@ export class PaperPhysicsEngine {
     lead.vy = instVy;
 
     drag.samples.push({ x: worldX, y: worldY, t: now });
-    // Keep last ~85ms of samples
     while (drag.samples.length > 2 && now - drag.samples[0].t > 85) {
       drag.samples.shift();
     }
 
-    // Firm-tug peel check when dragging a single note in a cluster (not multi-select)
+    // Firm-tug peel check when dragging a single note in a cluster
     if (!drag.multiSelect && drag.siblings.size > 0 && !drag.peeled && lead.clusterId) {
       const speed = Math.hypot(instVx, instVy);
       const totalDist = Math.hypot(
@@ -467,7 +879,6 @@ export class PaperPhysicsEngine {
     const lead = this.bodies.get(drag.leadId);
     if (!lead) return;
 
-    // Compute release velocity from recent samples
     const now = performance.now();
     const recent = drag.samples.filter((s) => now - s.t <= 80);
     let vx = 0;
@@ -498,17 +909,23 @@ export class PaperPhysicsEngine {
       }
     }
 
-    // Check immediate magnetic snap on gentle drop (when not multi-selecting unrelated notes)
-    if (clampedSpeed < 220 && !drag.multiSelect) {
+    // Immediate magnetic snap (gentle drop) OR overlap stack bond (gentle/moderate drop)
+    if (clampedSpeed < 450 && !drag.multiSelect) {
       const match = this.findGroupMagneticMatch(groupIds);
-      if (match && match.gap <= SNAP_CAPTURE_RADIUS) {
+      if (
+        match &&
+        ((match.edge === "overlap" && clampedSpeed < 450) ||
+          (match.edge !== "overlap" &&
+            clampedSpeed < 220 &&
+            match.gap <= SNAP_CAPTURE_RADIUS))
+      ) {
         this.commitGroupSnap(groupIds, match, 0.78);
         this.activeCue = null;
         return;
       }
     }
 
-    // Launch into aerodynamic flight (don't tear a cluster away from a pinned member)
+    // Launch into aerodynamic flight
     if (clampedSpeed >= 180 && !anyPinnedInGroup) {
       if (drag.siblings.size === 0) {
         lead.vx = vx;
@@ -519,7 +936,6 @@ export class PaperPhysicsEngine {
         }
         this.callbacks.onFlickLaunch(lead.id, clampedSpeed);
       } else {
-        // Snap siblings into exact relative alignment before launching so cluster seams stay crisp
         const clusterFactor = 0.56;
         lead.vx = vx * clusterFactor;
         lead.vy = vy * clusterFactor;
@@ -531,7 +947,6 @@ export class PaperPhysicsEngine {
           const b = this.bodies.get(sibId);
           if (!b) continue;
           if (off.isClusterSibling) {
-            // Pull slightly closer toward exact seam offset while gliding together
             b.x = lead.x + off.offsetX;
             b.y = lead.y + off.offsetY;
           }
@@ -557,12 +972,12 @@ export class PaperPhysicsEngine {
           sib.vy = 0;
           continue;
         }
-        // Spring-settle lagging siblings cleanly back to their exact offset relative to lead
         const targetX = lead.x + off.offsetX;
         const targetY = lead.y + off.offsetY;
         if (Math.hypot(targetX - sib.x, targetY - sib.y) > 0.75) {
           sib.snapTargetX = targetX;
           sib.snapTargetY = targetY;
+          sib.gatherSpring = false;
           sib.vx *= 0.35;
           sib.vy *= 0.35;
           anySpringSettling = true;
@@ -587,7 +1002,6 @@ export class PaperPhysicsEngine {
     const body = this.bodies.get(noteId);
     if (!body || !body.clusterId) return;
     this.peelBodyFromCluster(body);
-    // Give a gentle pop-away nudge so the peel feels tactile
     body.vx = (Math.random() - 0.5) * 140;
     body.vy = -120;
     if (!this.reducedMotion) {
@@ -632,113 +1046,7 @@ export class PaperPhysicsEngine {
     this.callbacks.onPeel(body.id);
   }
 
-  /** Groups non-dragged bodies by clusterId (singletons for unclustered notes) so clusters move cohesively. */
-  private buildCohesiveGroups(drag: ActiveDrag | null): BodyState[][] {
-    const clustered = new Map<string, BodyState[]>();
-    const groups: BodyState[][] = [];
-
-    for (const body of this.bodies.values()) {
-      if (drag && (drag.leadId === body.id || drag.siblings.has(body.id))) {
-        continue;
-      }
-      if (body.clusterId) {
-        const list = clustered.get(body.clusterId);
-        if (list) list.push(body);
-        else clustered.set(body.clusterId, [body]);
-      } else {
-        groups.push([body]);
-      }
-    }
-
-    for (const list of clustered.values()) {
-      groups.push(list);
-    }
-    return groups;
-  }
-
-  public applyWindGust(
-    originX: number,
-    originY: number,
-    dirX: number,
-    dirY: number,
-    strength = 1.0,
-    corridorRadius = 900,
-  ): void {
-    const len = Math.hypot(dirX, dirY) || 1;
-    const ux = dirX / len;
-    const uy = dirY / len;
-    const s = Math.max(0.35, Math.min(1.5, strength));
-
-    const groups = this.buildCohesiveGroups(this.activeDrag);
-    let movedAny = false;
-
-    for (const group of groups) {
-      // If any sheet in a cluster is pinned, the cluster stays anchored!
-      if (group.some((b) => b.pinned)) continue;
-
-      let cx = 0;
-      let cy = 0;
-      for (const b of group) {
-        cx += b.x + b.w * 0.5;
-        cy += b.y + b.h * 0.5;
-      }
-      cx /= group.length;
-      cy /= group.length;
-
-      const dist = Math.hypot(cx - originX, cy - originY);
-      const falloff =
-        corridorRadius > 0 ? Math.max(0.28, 1 - dist / (corridorRadius * 1.6)) : 1;
-
-      const massFactor = group.length > 1 ? 0.55 : 1.0;
-      const impulse = (520 + Math.random() * 240) * s * falloff * massFactor;
-      const jitter = (Math.random() - 0.5) * 90;
-      const dvx = ux * impulse - uy * jitter;
-      const dvy = uy * impulse + ux * jitter;
-
-      for (const body of group) {
-        body.vx += dvx;
-        body.vy += dvy;
-        body.snapTargetX = null;
-        body.snapTargetY = null;
-
-        if (!this.reducedMotion) {
-          body.z = Math.max(body.z, 0.25 + 0.35 * s * massFactor);
-          body.vz = Math.max(body.vz, 0.45 * s * massFactor);
-        }
-      }
-      movedAny = true;
-    }
-
-    if (movedAny) {
-      this.pendingCommit = true;
-    }
-
-    // Spawn graceful Canvas 2D air streamlines
-    if (!this.reducedMotion) {
-      const count = Math.round(9 + s * 6);
-      const perpX = -uy;
-      const perpY = ux;
-      for (let i = 0; i < count; i++) {
-        const spread = (Math.random() - 0.5) * 620;
-        const back = -240 - Math.random() * 180;
-        this.effects.push({
-          type: "gust",
-          x: originX + ux * back + perpX * spread,
-          y: originY + uy * back + perpY * spread,
-          vx: ux * (780 + Math.random() * 440) * s,
-          vy: uy * (780 + Math.random() * 440) * s,
-          length: 90 + Math.random() * 110,
-          age: 0,
-          maxAge: 0.55 + Math.random() * 0.32,
-          phase: Math.random() * Math.PI * 2,
-        });
-      }
-    }
-
-    this.callbacks.onGust(Math.min(1, s));
-  }
-
-  public step(dtSec: number, viewportCenterWorld?: { x: number; y: number }): boolean {
+  public step(dtSec: number): boolean {
     const dt = Math.min(0.04, Math.max(0.001, dtSec));
     this.time += dt;
 
@@ -798,102 +1106,7 @@ export class PaperPhysicsEngine {
       this.activeCue = null;
     }
 
-    // 2. Ambient Breeze mode (clusters drift together cohesively!)
-    if (this.breezeEnabled && !this.reducedMotion) {
-      anyMotion = true;
-      const windX =
-        34 + 22 * Math.sin(this.time * 0.68) + 12 * Math.cos(this.time * 1.75);
-      const windY =
-        -8 + 16 * Math.cos(this.time * 0.52) + 8 * Math.sin(this.time * 1.35);
-
-      let cxSum = 0;
-      let cySum = 0;
-      let count = 0;
-      for (const b of this.bodies.values()) {
-        cxSum += b.x;
-        cySum += b.y;
-        count++;
-      }
-      const centerX = viewportCenterWorld?.x ?? (count ? cxSum / count : 0);
-      const centerY = viewportCenterWorld?.y ?? (count ? cySum / count : 0);
-
-      const groups = this.buildCohesiveGroups(drag);
-      for (const group of groups) {
-        const anchored = group.some((b) => b.pinned);
-        if (anchored) {
-          for (const body of group) {
-            body.flutterYaw = Math.sin(this.time * 5.2 + body.flutterPhase) * 0.35;
-          }
-          continue;
-        }
-
-        // Compute shared group centroid & phase so clustered notes stay snapped together
-        let gx = 0;
-        let gy = 0;
-        for (const b of group) {
-          gx += b.x;
-          gy += b.y;
-        }
-        gx /= group.length;
-        gy /= group.length;
-
-        const groupPhase = group[0].flutterPhase;
-        const mass = group.length > 1 ? 0.38 : 1.0;
-        const localGust = 0.72 + 0.35 * Math.sin(this.time * 1.4 + groupPhase);
-
-        let dvx = windX * localGust * mass * dt * 1.2;
-        let dvy = windY * localGust * mass * dt * 1.2;
-
-        // Soft invisible desk-edge return breeze if drifting far from view
-        const dxCenter = gx - centerX;
-        const dyCenter = gy - centerY;
-        const distCenter = Math.hypot(dxCenter, dyCenter);
-        if (distCenter > 880) {
-          const pull = (distCenter - 880) * 0.45 * mass;
-          dvx -= (dxCenter / distCenter) * pull * dt;
-          dvy -= (dyCenter / distCenter) * pull * dt;
-        }
-
-        for (const body of group) {
-          body.vx += dvx;
-          body.vy += dvy;
-
-          const phase = body.flutterPhase;
-          const flutterTargetZ =
-            (0.055 + 0.045 * Math.sin(this.time * 2.1 + phase)) * mass;
-          if (body.z < flutterTargetZ) {
-            body.z += (flutterTargetZ - body.z) * Math.min(1, dt * 4);
-          }
-          body.flutterYaw = Math.sin(this.time * 2.6 + phase) * 1.15 * mass;
-          body.rx +=
-            (Math.sin(this.time * 3.1 + phase) * 2.4 * mass - body.rx) *
-            Math.min(1, dt * 6);
-          body.ry +=
-            (Math.cos(this.time * 2.5 + phase) * 3.0 * mass - body.ry) *
-            Math.min(1, dt * 6);
-        }
-        this.pendingCommit = true;
-      }
-
-      // Spawn subtle ambient breeze streamlines
-      this.breezeStreamTimer -= dt;
-      if (this.breezeStreamTimer <= 0 && viewportCenterWorld) {
-        this.breezeStreamTimer = 0.36 + Math.random() * 0.32;
-        this.effects.push({
-          type: "gust",
-          x: viewportCenterWorld.x - 540 + (Math.random() - 0.5) * 320,
-          y: viewportCenterWorld.y + (Math.random() - 0.5) * 580,
-          vx: windX * 4.5 + 140,
-          vy: windY * 4.5,
-          length: 75 + Math.random() * 70,
-          age: 0,
-          maxAge: 1.35 + Math.random() * 0.65,
-          phase: Math.random() * Math.PI * 2,
-        });
-      }
-    }
-
-    // 3. Free-flight aerodynamics, gravity, snap springs, and mid-flight magnetic catch
+    // 2. Free-flight aerodynamics, gravity, snap/gather springs, and mid-flight magnetic catch
     let anyFreeGliding = false;
     const dragFactor = Math.pow(DRAG_PER_16MS, dt * 60);
 
@@ -907,30 +1120,46 @@ export class PaperPhysicsEngine {
         continue;
       }
 
-      // Spring settle into a snapped or aligned position
+      // Spring settle into snapped or Group-by-color position
       if (body.snapTargetX !== null && body.snapTargetY !== null) {
         const dx = body.snapTargetX - body.x;
         const dy = body.snapTargetY - body.y;
-        const ax = dx * SNAP_SPRING_STIFFNESS - body.vx * SNAP_SPRING_DAMPING;
-        const ay = dy * SNAP_SPRING_STIFFNESS - body.vy * SNAP_SPRING_DAMPING;
+        const stiffness = body.gatherSpring ? GATHER_SPRING_STIFFNESS : SNAP_SPRING_STIFFNESS;
+        const damping = body.gatherSpring ? GATHER_SPRING_DAMPING : SNAP_SPRING_DAMPING;
+
+        const ax = dx * stiffness - body.vx * damping;
+        const ay = dy * stiffness - body.vy * damping;
         body.vx += ax * dt;
         body.vy += ay * dt;
         body.x += body.vx * dt;
         body.y += body.vy * dt;
-        body.z += (0 - body.z) * Math.min(1, dt * 14);
-        body.rx += (0 - body.rx) * Math.min(1, dt * 14);
-        body.ry += (0 - body.ry) * Math.min(1, dt * 14);
 
-        if (Math.hypot(dx, dy) < 0.45 && Math.hypot(body.vx, body.vy) < 4) {
+        const dist = Math.hypot(dx, dy);
+        if (!this.reducedMotion && body.gatherSpring) {
+          const targetZ = Math.min(0.5, dist / 520);
+          body.z += (targetZ - body.z) * Math.min(1, dt * 14);
+          const targetRy = Math.max(-14, Math.min(14, body.vx * 0.01));
+          const targetRx = Math.max(-10, Math.min(10, -body.vy * 0.008));
+          body.rx += (targetRx - body.rx) * Math.min(1, dt * 14);
+          body.ry += (targetRy - body.ry) * Math.min(1, dt * 14);
+        } else {
+          body.z += (0 - body.z) * Math.min(1, dt * 14);
+          body.rx += (0 - body.rx) * Math.min(1, dt * 14);
+          body.ry += (0 - body.ry) * Math.min(1, dt * 14);
+        }
+
+        if (dist < 0.6 && Math.hypot(body.vx, body.vy) < 6) {
           body.x = body.snapTargetX;
           body.y = body.snapTargetY;
           body.vx = 0;
           body.vy = 0;
           body.z = 0;
+          body.vz = 0;
           body.rx = 0;
           body.ry = 0;
           body.snapTargetX = null;
           body.snapTargetY = null;
+          body.gatherSpring = false;
           this.pendingCommit = true;
         } else {
           anyMotion = true;
@@ -948,8 +1177,6 @@ export class PaperPhysicsEngine {
 
         body.x += body.vx * dt;
         body.y += body.vy * dt;
-
-        // Aerodynamic drag
         body.vx *= dragFactor;
         body.vy *= dragFactor;
 
@@ -960,7 +1187,6 @@ export class PaperPhysicsEngine {
           body.z += body.vz * dt;
           if (body.z <= 0) {
             body.z = 0;
-            // Subtle damped paper micro-settle on brisk touchdown
             if (body.vz < -0.9 && speed > 90) {
               body.vz = -body.vz * 0.16;
             } else {
@@ -971,7 +1197,6 @@ export class PaperPhysicsEngine {
             if (body.vz > 0) body.vz *= 0.4;
           }
 
-          // 3D banking tilt along velocity vector
           const targetRy = Math.max(-14, Math.min(14, body.vx * 0.011));
           const targetRx = Math.max(-10, Math.min(10, -body.vy * 0.009));
           body.rx += (targetRx - body.rx) * Math.min(1, dt * 11);
@@ -983,7 +1208,7 @@ export class PaperPhysicsEngine {
           body.ry = 0;
         }
 
-        // Mid-flight magnetic catch for unclustered gliding notes
+        // Mid-flight magnetic catch (edge snap OR overlap stack bond!)
         if (!body.clusterId && body.snapCooldown <= 0 && speed > 18 && speed < 1180) {
           const exclude = new Set([body.id]);
           const match = this.findMagneticMatch(body, exclude, exclude);
@@ -991,7 +1216,11 @@ export class PaperPhysicsEngine {
             if (!this.activeCue || match.strength > this.activeCue.strength) {
               this.activeCue = match;
             }
-            if (match.gap <= SNAP_CAPTURE_RADIUS + 4) {
+            const canCatchOverlap =
+              match.edge === "overlap" && (speed <= 320 || match.strength >= 0.72);
+            const canCatchEdge =
+              match.edge !== "overlap" && match.gap <= SNAP_CAPTURE_RADIUS + 4;
+            if (canCatchOverlap || canCatchEdge) {
               const intensity = Math.max(0.45, Math.min(1, 0.55 + speed / 1200));
               this.commitSnap(body, match, intensity);
               continue;
@@ -999,38 +1228,43 @@ export class PaperPhysicsEngine {
           }
         }
 
-        // Snap cleanly to zero once settled
-        if (!this.breezeEnabled && speed <= 4.5 && body.z <= 0.004 && Math.abs(body.vz) <= 0.05) {
+        // Final touchdown: if resting on top of another note, bond them!
+        if (speed <= 4.5 && body.z <= 0.004 && Math.abs(body.vz) <= 0.05) {
           body.vx = 0;
           body.vy = 0;
           body.z = 0;
           body.vz = 0;
+          if (!body.clusterId && body.snapCooldown <= 0) {
+            const exclude = new Set([body.id]);
+            const landingMatch = this.findMagneticMatch(body, exclude, exclude);
+            if (landingMatch && landingMatch.edge === "overlap") {
+              this.commitSnap(body, landingMatch, 0.72);
+            }
+          }
         }
-      } else if (!this.breezeEnabled) {
-        if (
-          Math.abs(body.rx) > 0.05 ||
-          Math.abs(body.ry) > 0.05 ||
-          Math.abs(body.flutterYaw) > 0.05
-        ) {
-          anyMotion = true;
-          body.rx *= Math.max(0, 1 - dt * 12);
-          body.ry *= Math.max(0, 1 - dt * 12);
-          body.flutterYaw *= Math.max(0, 1 - dt * 10);
-        } else {
-          body.rx = 0;
-          body.ry = 0;
-          body.flutterYaw = 0;
-        }
+      } else if (
+        Math.abs(body.rx) > 0.05 ||
+        Math.abs(body.ry) > 0.05 ||
+        Math.abs(body.flutterYaw) > 0.05
+      ) {
+        anyMotion = true;
+        body.rx *= Math.max(0, 1 - dt * 12);
+        body.ry *= Math.max(0, 1 - dt * 12);
+        body.flutterYaw *= Math.max(0, 1 - dt * 10);
+      } else {
+        body.rx = 0;
+        body.ry = 0;
+        body.flutterYaw = 0;
       }
     }
 
-    // 4. Advance Canvas 2D visual effects
+    // 3. Advance Canvas 2D visual effects
     if (this.effects.length > 0) {
       anyMotion = true;
       for (let i = this.effects.length - 1; i >= 0; i--) {
         const eff = this.effects[i];
         eff.age += dt;
-        if (eff.type === "gust") {
+        if (eff.type === "swoop") {
           eff.x += eff.vx * dt;
           eff.y += eff.vy * dt;
         }
@@ -1040,8 +1274,8 @@ export class PaperPhysicsEngine {
       }
     }
 
-    // 5. Commit settled positions back to React state / persistence
-    if (this.pendingCommit && !drag && !anyFreeGliding && !this.breezeEnabled) {
+    // 4. Commit settled positions back to React state / persistence
+    if (this.pendingCommit && !drag && !anyFreeGliding) {
       this.pendingCommit = false;
       this.commitAllPositions();
     }
@@ -1054,16 +1288,24 @@ export class PaperPhysicsEngine {
   }
 
   public findGroupMagneticMatch(groupIds: Set<string>): MagneticCandidate | null {
-    let best: MagneticCandidate | null = null;
+    let bestOverlap: MagneticCandidate | null = null;
+    let bestEdge: MagneticCandidate | null = null;
+
     for (const id of groupIds) {
       const body = this.bodies.get(id);
       if (!body) continue;
       const cand = this.findMagneticMatch(body, groupIds, groupIds);
-      if (cand && (!best || cand.gap < best.gap)) {
-        best = cand;
+      if (!cand) continue;
+      if (cand.edge === "overlap") {
+        if (!bestOverlap || cand.strength > bestOverlap.strength) {
+          bestOverlap = cand;
+        }
+      } else if (!bestEdge || cand.gap < bestEdge.gap) {
+        bestEdge = cand;
       }
     }
-    return best;
+
+    return bestOverlap ?? bestEdge;
   }
 
   public findMagneticMatch(
@@ -1071,12 +1313,15 @@ export class PaperPhysicsEngine {
     excludeIds: Set<string>,
     groupIds: Set<string> = excludeIds,
   ): MagneticCandidate | null {
-    let best: MagneticCandidate | null = null;
-
     const aL = source.x;
     const aR = source.x + source.w;
     const aT = source.y;
     const aB = source.y + source.h;
+    const aArea = Math.max(1, source.w * source.h);
+
+    // 1. Direct overlap check: notes dropped on top of each other stick right in place!
+    let bestOverlap: MagneticCandidate | null = null;
+    let bestOverlapArea = 0;
 
     for (const target of this.bodies.values()) {
       if (excludeIds.has(target.id)) continue;
@@ -1086,7 +1331,56 @@ export class PaperPhysicsEngine {
       const bT = target.y;
       const bB = target.y + target.h;
 
-      // Vertical overlap for left/right edge snaps
+      const ox1 = Math.max(aL, bL);
+      const oy1 = Math.max(aT, bT);
+      const ox2 = Math.min(aR, bR);
+      const oy2 = Math.min(aB, bB);
+      const ow = ox2 - ox1;
+      const oh = oy2 - oy1;
+
+      if (ow > 14 && oh > 14) {
+        const area = ow * oh;
+        const minArea = Math.min(aArea, Math.max(1, target.w * target.h));
+        const ratio = area / minArea;
+        if (ratio >= 0.08 && area > bestOverlapArea) {
+          bestOverlapArea = area;
+          bestOverlap = {
+            sourceId: source.id,
+            targetId: target.id,
+            edge: "overlap",
+            gap: 0,
+            strength: Math.max(0.65, Math.min(1, 0.55 + ratio)),
+            snapX: source.x,
+            snapY: source.y,
+            ax1: ox1,
+            ay1: oy1,
+            ax2: ox2,
+            ay2: oy2,
+            bx1: ox1,
+            by1: oy1,
+            bx2: ox2,
+            by2: oy2,
+            overlapRect: { x: ox1, y: oy1, w: ow, h: oh },
+          };
+        }
+      }
+    }
+
+    if (bestOverlap) {
+      return bestOverlap;
+    }
+
+    // 2. Non-overlapping parallel edge snap checks
+    let best: MagneticCandidate | null = null;
+
+    for (const target of this.bodies.values()) {
+      if (excludeIds.has(target.id)) continue;
+
+      const bL = target.x;
+      const bR = target.x + target.w;
+      const bT = target.y;
+      const bB = target.y + target.h;
+
       const vTop = Math.max(aT, bT);
       const vBot = Math.min(aB, bB);
       const vOverlap = vBot - vTop;
@@ -1168,7 +1462,6 @@ export class PaperPhysicsEngine {
         }
       }
 
-      // Horizontal overlap for top/bottom edge snaps
       const hLeft = Math.max(aL, bL);
       const hRight = Math.min(aR, bR);
       const hOverlap = hRight - hLeft;
@@ -1254,7 +1547,6 @@ export class PaperPhysicsEngine {
     return best;
   }
 
-  /** Checks that shifting EVERY member of groupIds by (dx, dy) won't overlap any non-excluded note. */
   private wouldGroupOverlapAny(
     groupIds: Set<string>,
     dx: number,
@@ -1304,7 +1596,6 @@ export class PaperPhysicsEngine {
 
     const oldClusterIds = new Set<string>();
     const targetClusterId = target.clusterId ?? source.clusterId ?? createId("c");
-
     const updatedNoteIds: string[] = [];
 
     if (!target.clusterId) {
@@ -1321,12 +1612,12 @@ export class PaperPhysicsEngine {
       b.clusterId = targetClusterId;
       b.snapTargetX = b.x + dx;
       b.snapTargetY = b.y + dy;
-      b.vx *= 0.22;
-      b.vy *= 0.22;
+      b.gatherSpring = false;
+      b.vx *= match.edge === "overlap" ? 0.12 : 0.22;
+      b.vy *= match.edge === "overlap" ? 0.12 : 0.22;
       updatedNoteIds.push(b.id);
     }
 
-    // Merge any other notes belonging to absorbed clusters
     if (oldClusterIds.size > 0) {
       for (const b of this.bodies.values()) {
         if (b.clusterId && oldClusterIds.has(b.clusterId)) {
@@ -1336,15 +1627,27 @@ export class PaperPhysicsEngine {
       }
     }
 
-    this.effects.push({
-      type: "snap",
-      x1: match.bx1,
-      y1: match.by1,
-      x2: match.bx2,
-      y2: match.by2,
-      age: 0,
-      maxAge: 0.42,
-    });
+    if (match.edge === "overlap" && match.overlapRect) {
+      this.effects.push({
+        type: "bond",
+        x: match.overlapRect.x,
+        y: match.overlapRect.y,
+        w: match.overlapRect.w,
+        h: match.overlapRect.h,
+        age: 0,
+        maxAge: 0.42,
+      });
+    } else {
+      this.effects.push({
+        type: "snap",
+        x1: match.bx1,
+        y1: match.by1,
+        x2: match.bx2,
+        y2: match.by2,
+        age: 0,
+        maxAge: 0.42,
+      });
+    }
 
     this.callbacks.onClusterChanged(
       updatedNoteIds,

@@ -16,12 +16,10 @@ interface ShortcutsDialogProps {
 
 const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ["N"], label: "New paper note at center (or double-click desk)" },
-  { keys: ["Cmd/Ctrl", "K"], label: "Quick jump / search notes & clusters" },
-  { keys: ["Cmd/Ctrl", "Z"], label: "Undo (add Shift to Redo)" },
-  { keys: ["B"], label: "Toggle ambient Breeze mode" },
-  { keys: ["G"], label: "Sweep a Wind Gust across unpinned notes" },
-  { keys: ["Shift", "Drag desk"], label: "Sweep a directional Wind Gust" },
-  { keys: ["Alt", "Drag note"], label: "Peel a single note free from a cluster" },
+  { keys: ["G"], label: "Group loose notes by paper color (existing clusters stay intact)" },
+  { keys: ["Cmd/Ctrl", "K"], label: "Quick jump / search notes & clusters (or /)" },
+  { keys: ["Cmd/Ctrl", "Z"], label: "Undo (add Shift or Ctrl+Y to Redo)" },
+  { keys: ["Alt", "Drag note"], label: "Peel a single note free from a cluster or stack" },
   { keys: ["Shift", "Click"], label: "Multi-select notes (or drag empty desk with Cmd/Ctrl)" },
   { keys: ["Cmd/Ctrl", "V"], label: "Paste text onto desk as a new note" },
   { keys: ["D"], label: "Toggle Daylight / Night lamp theme" },
@@ -30,7 +28,7 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ["+", "−"], label: "Zoom in or out (or scroll / pinch)" },
   { keys: ["←", "↑", "→", "↓"], label: "Nudge selected note(s) (Shift for larger step)" },
   { keys: ["Enter", "F2"], label: "Edit selected note (Cmd/Ctrl+Enter to finish)" },
-  { keys: ["P"], label: "Pin or unpin selected note" },
+  { keys: ["P"], label: "Pin or unpin selected note (anchors its color when grouping)" },
   { keys: ["E"], label: "Peel selected note free from its cluster" },
   { keys: ["Cmd/Ctrl", "D"], label: "Duplicate selected note" },
   { keys: ["Del", "⌫"], label: "Delete selected note(s) (with Undo)" },
@@ -71,7 +69,7 @@ export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
                 lineHeight: 1.45,
               }}
             >
-              Flick notes to glide them across the desk. Bring parallel edges close to magnetically snap them into clusters, or give a firm tug to peel one free.
+              Flick notes to glide them across the desk. Snap edges together or drop notes directly on top of each other to stick them into a cluster, press G to group by color, or give a firm tug to peel one free.
             </DialogDescription>
           </div>
 

@@ -2,7 +2,7 @@ import { createId, type Board } from "./types.ts";
 
 export function createStarterBoard(): Board {
   const now = Date.now();
-  const clusterId = createId("c");
+  const clusterId = "c_studio_desk";
 
   return {
     id: createId("board"),
@@ -17,8 +17,8 @@ export function createStarterBoard(): Board {
     },
     notes: [
       {
-        id: createId("n"),
-        text: "Flick me →\n\nToss this note toward the cluster on the right and feel it glide & snap.",
+        id: "n_flick_me",
+        text: "Flick me ->\n\nToss this note toward the cluster on the right — or drop it right on top of another sheet to stick them together.",
         x: -380,
         y: -76,
         width: 236,
@@ -31,8 +31,8 @@ export function createStarterBoard(): Board {
         flickCue: true,
       },
       {
-        id: createId("n"),
-        text: "Welcome to Wereqet (ወረቀት)\n- [ ] Flick a note across the desk\n- [ ] Snap it onto this cluster\n- [ ] Press B for Breeze mode",
+        id: "n_cluster_welcome",
+        text: "Welcome to Wereqet (ወረቀት)\n- [ ] Flick a note across the desk\n- [ ] Snap or stack it onto this cluster\n- [ ] Press G to group by color",
         x: 30,
         y: -146,
         width: 252,
@@ -44,7 +44,7 @@ export function createStarterBoard(): Board {
         createdAt: now + 1,
       },
       {
-        id: createId("n"),
+        id: "n_cluster_peel",
         text: "Clusters move together.\n\nHold Alt + drag (or give a quick firm tug) to peel a single sheet free.",
         x: 288,
         y: -142,
@@ -57,23 +57,23 @@ export function createStarterBoard(): Board {
         createdAt: now + 2,
       },
       {
-        id: createId("n"),
+        id: "n_cluster_capture",
         text: "Double-click anywhere on the desk — or press N — to drop a fresh sheet and start writing.",
         x: 32,
-        y: -4,
+        y: 64,
         width: 250,
         angle: 1.0,
-        tone: "sage",
+        tone: "slate",
         pinned: false,
-        clusterId,
+        clusterId: null,
         zOrder: 4,
         createdAt: now + 3,
       },
       {
-        id: createId("n"),
-        text: "Anchored sheet\n\nPinned notes stay firmly tacked to the desk when Breeze or a Wind Gust sweeps by.",
+        id: "n_pinned_anchor",
+        text: "Color anchor\n\nPinned notes stay tacked down — and pull loose notes of the same color right to them when you click Group (G).",
         x: -362,
-        y: 122,
+        y: 118,
         width: 232,
         angle: 0.5,
         tone: "slate",

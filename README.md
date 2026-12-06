@@ -7,9 +7,9 @@ A local-first, infinite spatial thinking board where lightweight matte paper not
 ## Highlights
 
 - **Paper-in-air physics:** Flick notes to lift them off the desk with velocity-driven 3D banking tilt, elevation-computed directional shadows, aerodynamic drag, and mid-flight magnetic catch.
-- **Magnetic edge-snap clusters:** Parallel edges snap together with Canvas 2D magnetic field cues, spring cohesion across drags/flicks/breezes, optional cluster labels, and `Alt+drag` or firm-tug peeling.
-- **Breeze & Wind Gusts:** Toggle ambient Breeze mode (`B`) or sweep directional Wind Gusts (`G` or `Shift+drag`) while pinned notes stay anchored.
-- **Procedural Web Audio foley:** Zero-asset paper flick whooshes, magnetic *thuck* snaps, peel sweeps, pin clicks, and breeze whisper.
+- **Magnetic clusters & stacking:** Snap parallel edges together or drop notes directly on top of each other to bond them into a layered cluster, with optional cluster labels and `Alt+drag` / firm-tug peeling.
+- **One-click Group by color (`G`):** Swiftly swoop notes of the same paper tone into tidy snapped clusters while pinned notes stay anchored and pull matching-color sheets to them (fully Undoable).
+- **Procedural Web Audio foley:** Zero-asset paper flick whooshes, magnetic *thuck* snaps, gather sweeps, peel sweeps, and pin clicks.
 - **Local-first & portable:** Multi-board `localStorage` auto-save with cross-tab sync, compressed `#b=` share URLs, 2× PNG snapshots, Markdown export, and JSON backup/restore.
 
 ## Development

@@ -13,7 +13,6 @@ import {
   ToolbarButton,
   ToolbarSeparator,
 } from "@ui-sdk/react/toolbar";
-import { Toggle } from "@ui-sdk/react/toggle";
 import {
   Tooltip,
   TooltipContent,
@@ -26,7 +25,6 @@ import { BoardSwitcher } from "./board-switcher";
 interface HudBarProps {
   boards: Board[];
   activeBoard: Board;
-  breezeEnabled: boolean;
   muted: boolean;
   zoom: number;
   onSelectBoard: (boardId: string) => void;
@@ -36,8 +34,7 @@ interface HudBarProps {
   onDeleteBoard: (boardId: string) => void;
   onResetStarter: () => void;
   onAddNote: () => void;
-  onToggleBreeze: (next: boolean) => void;
-  onTriggerGust: () => void;
+  onGroupByColor: () => void;
   onToggleTheme: () => void;
   onToggleMute: () => void;
   onZoomIn: () => void;
@@ -82,7 +79,6 @@ function HudTooltip({
 export function HudBar({
   boards,
   activeBoard,
-  breezeEnabled,
   muted,
   zoom,
   onSelectBoard,
@@ -92,8 +88,7 @@ export function HudBar({
   onDeleteBoard,
   onResetStarter,
   onAddNote,
-  onToggleBreeze,
-  onTriggerGust,
+  onGroupByColor,
   onToggleTheme,
   onToggleMute,
   onZoomIn,
@@ -411,37 +406,11 @@ export function HudBar({
 
           <ToolbarSeparator className="wereqet-hud-sep" />
 
-          <HudTooltip label="Ambient Breeze mode" shortcut="B" side="top">
-            <Toggle
-              className="wereqet-hud-btn"
-              pressed={breezeEnabled}
-              onPressedChange={(next) => onToggleBreeze(next)}
-              aria-label="Ambient Breeze mode"
-            >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12.8 19.6A2 2 0 1 0 14 16H2" />
-                <path d="M17.5 8a2.5 2.5 0 1 1 2 4H2" />
-                <path d="M9.8 4.4A2 2 0 1 1 11 8H2" />
-              </svg>
-              <span className="wereqet-btn-label-sm">Breeze</span>
-            </Toggle>
-          </HudTooltip>
-
-          <HudTooltip label="Sweep Wind Gust" shortcut="G" side="top">
+          <HudTooltip label="Group loose notes by color" shortcut="G" side="top">
             <ToolbarButton
               className="wereqet-hud-btn"
-              onClick={onTriggerGust}
-              aria-label="Sweep Wind Gust"
+              onClick={onGroupByColor}
+              aria-label="Group loose notes by color"
             >
               <svg
                 width="15"
@@ -454,11 +423,12 @@ export function HudBar({
                 strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2" />
-                <path d="M9.6 4.6A2 2 0 1 1 11 8H2" />
-                <path d="M12.6 19.4A2 2 0 1 0 14 16H2" />
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                <rect x="14" y="14" width="7" height="7" rx="1.5" />
               </svg>
-              <span className="wereqet-btn-label-sm">Gust</span>
+              <span className="wereqet-btn-label-sm">Group</span>
             </ToolbarButton>
           </HudTooltip>
 
@@ -524,9 +494,9 @@ export function HudBar({
         </Toolbar>
 
         <div className="wereqet-hint-line" aria-hidden="true">
-          Double-click desk to write · Flick to glide &amp; snap ·{" "}
+          Double-click desk to write · Flick or stack to stick ·{" "}
           <kbd className="wereqet-kbd">Alt</kbd>+drag to peel ·{" "}
-          <kbd className="wereqet-kbd">Shift</kbd>+drag for wind gust
+          <kbd className="wereqet-kbd">G</kbd> to group by color
         </div>
       </div>
     </>

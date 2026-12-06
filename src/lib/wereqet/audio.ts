@@ -4,12 +4,7 @@ class WereqetAudio {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
-  private breezeWanted = false;
   private tabHidden = false;
-  private breezeGain: GainNode | null = null;
-  private breezeSource: AudioBufferSourceNode | null = null;
-  private breezeLfo: OscillatorNode | null = null;
-  private breezeStopTimer: number | null = null;
   private visibilityListenerAttached = false;
 
   constructor() {
@@ -30,7 +25,6 @@ class WereqetAudio {
   private handleVisibilityChange = (): void => {
     if (typeof document === "undefined") return;
     this.tabHidden = document.hidden;
-    this.syncBreezeBed();
   };
 
   public isMuted(): boolean {
@@ -46,7 +40,6 @@ class WereqetAudio {
         // ignore
       }
     }
-    this.syncBreezeBed();
   }
 
   public toggleMute(): boolean {
@@ -72,14 +65,7 @@ class WereqetAudio {
       this.noiseBuffer = this.createPinkishNoiseBuffer(this.ctx, 2.0);
     }
     if (this.ctx.state === "suspended") {
-      this.ctx
-        .resume()
-        .then(() => {
-          this.syncBreezeBed();
-        })
-        .catch(() => {});
-    } else {
-      this.syncBreezeBed();
+      this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
@@ -135,7 +121,7 @@ class WereqetAudio {
     src.start(now, Math.random() * 1.2, duration + 0.02);
   }
 
-  /** Soft tactile magnetic edge-snap "thuck" + subtle paper-edge tap. */
+  /** Soft tactile magnetic edge-snap / stack-bond "thuck" + crisp paper tap. */
   public playSnap(intensity = 0.85): void {
     if (this.muted || this.tabHidden) return;
     const ctx = this.unlock();
@@ -144,7 +130,6 @@ class WereqetAudio {
     const now = ctx.currentTime;
     const level = Math.max(0.3, Math.min(1, intensity));
 
-    // Low-mid resonant magnetic thuck (182Hz -> 92Hz, 38ms)
     const osc = ctx.createOscillator();
     osc.type = "triangle";
     osc.frequency.setValueAtTime(182, now);
@@ -160,7 +145,6 @@ class WereqetAudio {
     osc.start(now);
     osc.stop(now + 0.06);
 
-    // Tiny crisp paper-edge tap click
     if (this.noiseBuffer) {
       const clickSrc = ctx.createBufferSource();
       clickSrc.buffer = this.noiseBuffer;
@@ -209,35 +193,54 @@ class WereqetAudio {
     src.start(now, Math.random() * 1.3, duration + 0.02);
   }
 
-  /** Gentle sweeping air whoosh for manual wind gusts. */
-  public playGust(strength = 0.85): void {
+  /** Snappy paper-gather sweep followed by a soft magnetic settle cascade when Grouping notes. */
+  public playGather(movedCount: number): void {
     if (this.muted || this.tabHidden) return;
     const ctx = this.unlock();
     if (!ctx || !this.noiseBuffer) return;
 
     const now = ctx.currentTime;
-    const s = Math.max(0.35, Math.min(1, strength));
-    const duration = 0.34 + s * 0.16;
+    const duration = 0.24;
 
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
 
     const filter = ctx.createBiquadFilter();
     filter.type = "bandpass";
-    filter.Q.value = 1.1;
-    filter.frequency.setValueAtTime(290, now);
-    filter.frequency.exponentialRampToValueAtTime(840, now + duration * 0.35);
-    filter.frequency.exponentialRampToValueAtTime(340, now + duration);
+    filter.Q.value = 1.2;
+    filter.frequency.setValueAtTime(380, now);
+    filter.frequency.exponentialRampToValueAtTime(1100, now + duration * 0.45);
+    filter.frequency.exponentialRampToValueAtTime(460, now + duration);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.1 * s, now + duration * 0.25);
+    gain.gain.linearRampToValueAtTime(0.095, now + 0.045);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     src.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
-    src.start(now, Math.random() * 0.9, duration + 0.04);
+    src.start(now, Math.random() * 0.9, duration + 0.03);
+
+    // Quick soft magnetic settle taps as grouped sheets land
+    const taps = Math.max(1, Math.min(3, movedCount));
+    for (let i = 0; i < taps; i++) {
+      const t = now + 0.16 + i * 0.045;
+      const osc = ctx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(175 + i * 14, t);
+      osc.frequency.exponentialRampToValueAtTime(96, t + 0.032);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.09, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.042);
+
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.048);
+    }
   }
 
   /** Subtle crisp tack sound when pinning or unpinning a note. */
@@ -263,109 +266,7 @@ class WereqetAudio {
     osc.stop(now + 0.036);
   }
 
-  /** Quiet LFO-modulated ambient breeze whisper when Breeze mode is active. */
-  public setBreezeAmbient(active: boolean): void {
-    this.breezeWanted = active;
-    this.syncBreezeBed();
-  }
-
-  private stopBreezeNodes(): void {
-    if (this.breezeStopTimer !== null && typeof window !== "undefined") {
-      window.clearTimeout(this.breezeStopTimer);
-      this.breezeStopTimer = null;
-    }
-    try {
-      this.breezeSource?.stop();
-      this.breezeSource?.disconnect();
-    } catch {
-      // ignore
-    }
-    try {
-      this.breezeLfo?.stop();
-      this.breezeLfo?.disconnect();
-    } catch {
-      // ignore
-    }
-    try {
-      this.breezeGain?.disconnect();
-    } catch {
-      // ignore
-    }
-    this.breezeSource = null;
-    this.breezeLfo = null;
-    this.breezeGain = null;
-  }
-
-  private syncBreezeBed(): void {
-    const shouldPlay = this.breezeWanted && !this.muted && !this.tabHidden;
-    if (!shouldPlay) {
-      if (this.breezeGain && this.ctx) {
-        const now = this.ctx.currentTime;
-        this.breezeGain.gain.cancelScheduledValues(now);
-        this.breezeGain.gain.setTargetAtTime(0, now, 0.1);
-        if (this.breezeStopTimer === null && typeof window !== "undefined") {
-          this.breezeStopTimer = window.setTimeout(() => {
-            this.breezeStopTimer = null;
-            if (!this.breezeWanted || this.muted || this.tabHidden) {
-              this.stopBreezeNodes();
-            }
-          }, 480);
-        }
-      }
-      return;
-    }
-
-    if (this.breezeStopTimer !== null && typeof window !== "undefined") {
-      window.clearTimeout(this.breezeStopTimer);
-      this.breezeStopTimer = null;
-    }
-
-    if (!this.ctx || this.ctx.state !== "running" || !this.noiseBuffer) {
-      // Will start automatically once unlocked on next gesture or resume()
-      return;
-    }
-
-    if (!this.breezeSource || !this.breezeGain) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-      src.loop = true;
-
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = "lowpass";
-      filter.frequency.value = 420;
-      filter.Q.value = 0.7;
-
-      const lfo = this.ctx.createOscillator();
-      lfo.type = "sine";
-      lfo.frequency.value = 0.22;
-      const lfoGain = this.ctx.createGain();
-      lfoGain.gain.value = 140;
-      lfo.connect(lfoGain);
-      lfoGain.connect(filter.frequency);
-
-      const gain = this.ctx.createGain();
-      gain.gain.value = 0.0001;
-
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.ctx.destination);
-
-      src.start();
-      lfo.start();
-
-      this.breezeSource = src;
-      this.breezeLfo = lfo;
-      this.breezeGain = gain;
-    }
-
-    const now = this.ctx.currentTime;
-    this.breezeGain.gain.cancelScheduledValues(now);
-    this.breezeGain.gain.setTargetAtTime(0.022, now, 0.22);
-  }
-
   public dispose(): void {
-    this.breezeWanted = false;
-    this.stopBreezeNodes();
     if (this.visibilityListenerAttached && typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.handleVisibilityChange);
       this.visibilityListenerAttached = false;

@@ -9,7 +9,7 @@ import {
   ToastRegion,
   ToastTitle,
 } from "@ui-sdk/react/toast";
-import { renderAirLayer, type GustGesturePreview } from "../lib/wereqet/air-renderer";
+import { renderAirLayer } from "../lib/wereqet/air-renderer";
 import { wereqetAudio } from "../lib/wereqet/audio";
 import { exportBoardPng } from "../lib/wereqet/export";
 import { BoardHistoryManager } from "../lib/wereqet/history";
@@ -119,9 +119,7 @@ export function WereqetBoard() {
   const [editingNoteId, setEditingNoteId] = React.useState<string | null>(null);
   const [draggingNoteId, setDraggingNoteId] = React.useState<string | null>(null);
   const [isPanning, setIsPanning] = React.useState(false);
-  const [isGustDragging, setIsGustDragging] = React.useState(false);
   const [marqueeRect, setMarqueeRect] = React.useState<MarqueeRect | null>(null);
-  const [breezeEnabled, setBreezeEnabled] = React.useState(false);
   const [muted, setMuted] = React.useState(false);
   const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
   const [searchOpen, setSearchOpen] = React.useState(false);
@@ -145,8 +143,6 @@ export function WereqetBoard() {
   selectedIdsRef.current = selectedNoteIds;
   const editingNoteIdRef = React.useRef(editingNoteId);
   editingNoteIdRef.current = editingNoteId;
-  const breezeEnabledRef = React.useRef(breezeEnabled);
-  breezeEnabledRef.current = breezeEnabled;
   const lastToneRef = React.useRef<PaperTone>("parchment");
   const quotaWarnedRef = React.useRef(false);
 
@@ -168,7 +164,6 @@ export function WereqetBoard() {
   const cameraRef = React.useRef<Camera>({ x: 0, y: 0, zoom: 1 });
   const themeRef = React.useRef<ResolvedTheme>("light");
   const reducedMotionRef = React.useRef(false);
-  const gustPreviewRef = React.useRef<GustGesturePreview | null>(null);
   const historyRef = React.useRef(new BoardHistoryManager());
   const editSessionSnapshotPushedRef = React.useRef<string | null>(null);
   const persistCameraDebounced = React.useRef<number | null>(null);
@@ -325,9 +320,7 @@ export function WereqetBoard() {
 
     // Only draw/clear the Canvas 2D air layer when there is something to draw or clear
     const hasAirVisuals =
-      Boolean(engine.activeCue) ||
-      engine.effects.length > 0 ||
-      Boolean(gustPreviewRef.current);
+      Boolean(engine.activeCue) || engine.effects.length > 0;
 
     if (canvas && (hasAirVisuals || airLayerDirtyRef.current || forceAll)) {
       const ctx = canvas.getContext("2d");
@@ -342,7 +335,6 @@ export function WereqetBoard() {
           cam,
           engine.activeCue,
           engine.effects,
-          gustPreviewRef.current,
           isNight,
           reduced,
         );
@@ -363,17 +355,12 @@ export function WereqetBoard() {
       lastTickTimeRef.current = now;
 
       const engine = engineRef.current;
-      const cam = cameraRef.current;
       let keepRunning = false;
 
       if (engine) {
-        const viewportCenterWorld = {
-          x: -cam.x / cam.zoom,
-          y: -cam.y / cam.zoom,
-        };
-        const anyMotion = engine.step(dt, viewportCenterWorld);
+        const anyMotion = engine.step(dt);
         renderFrameToDom(false);
-        keepRunning = anyMotion || Boolean(gustPreviewRef.current);
+        keepRunning = anyMotion;
       }
 
       if (keepRunning) {
@@ -441,6 +428,23 @@ export function WereqetBoard() {
           };
         });
       },
+      onGroupLayout: (updates, nextClusters) => {
+        const map = new Map(updates.map((u) => [u.id, u]));
+        updateActiveBoard((board) => ({
+          ...board,
+          clusters: nextClusters,
+          notes: board.notes.map((n) => {
+            const u = map.get(n.id);
+            if (!u) return n;
+            return {
+              ...n,
+              x: u.x,
+              y: u.y,
+              clusterId: u.clusterId !== undefined ? u.clusterId : n.clusterId,
+            };
+          }),
+        }));
+      },
       onFlickLaunch: (noteId, speed) => {
         wereqetAudio.playFlick(speed);
         updateActiveBoard((board) => {
@@ -460,16 +464,16 @@ export function WereqetBoard() {
       onSnap: (intensity) => {
         wereqetAudio.playSnap(intensity);
         updateActiveBoard((board) =>
-          checkStarterLine(board, "Snap it onto this cluster"),
+          checkStarterLine(board, "Snap or stack it onto this cluster"),
         );
-        announce("Note snapped into cluster");
+        announce("Note bonded into cluster");
       },
       onPeel: () => {
         wereqetAudio.playPeel();
         announce("Note peeled free from cluster");
       },
-      onGust: (strength) => {
-        wereqetAudio.playGust(strength);
+      onGather: (movedCount) => {
+        wereqetAudio.playGather(movedCount);
       },
     });
   }
@@ -562,7 +566,6 @@ export function WereqetBoard() {
       if (engineRef.current) {
         engineRef.current.reducedMotion = reduced;
       }
-      wereqetAudio.setBreezeAmbient(breezeEnabledRef.current && !reduced);
       renderFrameToDom(true);
     };
     syncRm();
@@ -632,7 +635,6 @@ export function WereqetBoard() {
         window.cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;
       }
-      wereqetAudio.setBreezeAmbient(false);
     };
   }, [applyCameraDom, renderFrameToDom]);
 
@@ -716,19 +718,6 @@ export function WereqetBoard() {
     }
   }, [activeBoard, applyCameraDom, renderFrameToDom, wakeLoop]);
 
-  // Sync breeze mode to physics + audio
-  React.useEffect(() => {
-    const engine = engineRef.current;
-    if (engine) {
-      engine.breezeEnabled = breezeEnabled;
-      if (!breezeEnabled) {
-        engine.flushCommit();
-      }
-    }
-    wereqetAudio.setBreezeAmbient(breezeEnabled && !reducedMotionRef.current);
-    wakeLoop();
-  }, [breezeEnabled, wakeLoop]);
-
   // ResizeObserver for accurate live note card heights
   React.useEffect(() => {
     if (typeof ResizeObserver === "undefined") return;
@@ -773,6 +762,15 @@ export function WereqetBoard() {
           el.style.transform = transform;
           el.style.boxShadow = shadow;
           lastNoteStylesRef.current.set(id, { transform, shadow });
+        } else {
+          const note = activeBoardRef.current.notes.find((n) => n.id === id);
+          if (note) {
+            const transform = `translate(${Math.round(note.x)}px, ${Math.round(note.y)}px) rotate(${note.angle.toFixed(2)}deg)`;
+            const shadow = computePaperShadow(0, themeRef.current === "dark");
+            el.style.transform = transform;
+            el.style.boxShadow = shadow;
+            lastNoteStylesRef.current.set(id, { transform, shadow });
+          }
         }
       } else {
         noteElementsRef.current.delete(id);
@@ -1196,15 +1194,18 @@ export function WereqetBoard() {
       clusters: board.clusters,
     });
     if (!prev) return false;
+    engineRef.current?.resetToNotes(prev.notes);
     updateActiveBoard((b) => ({
       ...b,
       notes: prev.notes,
       clusters: prev.clusters,
     }));
     setEditingNoteId(null);
+    setDraggingNoteId(null);
+    renderFrameToDom(true);
     toast("Undid change");
     return true;
-  }, [getLiveActiveBoard, updateActiveBoard]);
+  }, [getLiveActiveBoard, renderFrameToDom, updateActiveBoard]);
 
   const handleRedo = React.useCallback(() => {
     const board = getLiveActiveBoard();
@@ -1213,15 +1214,18 @@ export function WereqetBoard() {
       clusters: board.clusters,
     });
     if (!next) return false;
+    engineRef.current?.resetToNotes(next.notes);
     updateActiveBoard((b) => ({
       ...b,
       notes: next.notes,
       clusters: next.clusters,
     }));
     setEditingNoteId(null);
+    setDraggingNoteId(null);
+    renderFrameToDom(true);
     toast("Redid change");
     return true;
-  }, [getLiveActiveBoard, updateActiveBoard]);
+  }, [getLiveActiveBoard, renderFrameToDom, updateActiveBoard]);
 
   const deleteNotesById = React.useCallback(
     (idsToDelete: Set<string>) => {
@@ -1323,7 +1327,7 @@ export function WereqetBoard() {
     [pushUndoSnapshot, updateActiveBoard],
   );
 
-  // Pointer & multi-touch state (note drag, desk pan, Shift+drag gust, Cmd/Ctrl+drag marquee, 2-finger pinch)
+  // Pointer & multi-touch state (note drag, desk pan, Cmd/Ctrl+drag marquee, 2-finger pinch)
   const activeTouchesRef = React.useRef<Map<number, { x: number; y: number }>>(
     new Map(),
   );
@@ -1356,12 +1360,6 @@ export function WereqetBoard() {
         startClientY: number;
         startCamX: number;
         startCamY: number;
-      }
-    | {
-        kind: "gust";
-        pointerId: number;
-        startWorldX: number;
-        startWorldY: number;
       }
     | {
         kind: "marquee";
@@ -1449,27 +1447,6 @@ export function WereqetBoard() {
         return;
       }
 
-      // Shift+drag sweeps a directional wind gust
-      if (e.shiftKey && e.button === 0) {
-        const w = screenToWorld(e.clientX, e.clientY);
-        gustPreviewRef.current = {
-          startX: w.x,
-          startY: w.y,
-          endX: w.x,
-          endY: w.y,
-        };
-        pointerStateRef.current = {
-          kind: "gust",
-          pointerId: e.pointerId,
-          startWorldX: w.x,
-          startWorldY: w.y,
-        };
-        setIsGustDragging(true);
-        deskRef.current?.setPointerCapture(e.pointerId);
-        wakeLoop();
-        return;
-      }
-
       pointerStateRef.current = {
         kind: "pan",
         pointerId: e.pointerId,
@@ -1480,7 +1457,7 @@ export function WereqetBoard() {
       };
       // Only capture on drag movement (so double-tap on touchscreens isn't swallowed)
     },
-    [screenToWorld, wakeLoop],
+    [],
   );
 
   const handleDeskPointerMove = React.useCallback(
@@ -1573,18 +1550,6 @@ export function WereqetBoard() {
         return;
       }
 
-      if (state.kind === "gust") {
-        const w = screenToWorld(e.clientX, e.clientY);
-        gustPreviewRef.current = {
-          startX: state.startWorldX,
-          startY: state.startWorldY,
-          endX: w.x,
-          endY: w.y,
-        };
-        wakeLoop();
-        return;
-      }
-
       if (state.kind === "marquee") {
         const desk = deskRef.current;
         if (!desk) return;
@@ -1621,28 +1586,6 @@ export function WereqetBoard() {
         wakeLoop();
       } else if (state.kind === "pan") {
         setIsPanning(false);
-      } else if (state.kind === "gust") {
-        const preview = gustPreviewRef.current;
-        gustPreviewRef.current = null;
-        setIsGustDragging(false);
-        if (preview) {
-          const dx = preview.endX - preview.startX;
-          const dy = preview.endY - preview.startY;
-          const dist = Math.hypot(dx, dy);
-          if (dist > 18) {
-            pushUndoSnapshot();
-            const strength = Math.max(0.55, Math.min(1.4, dist / 260));
-            engineRef.current?.applyWindGust(
-              (preview.startX + preview.endX) * 0.5,
-              (preview.startY + preview.endY) * 0.5,
-              dx,
-              dy,
-              strength,
-              720,
-            );
-          }
-        }
-        wakeLoop();
       } else if (state.kind === "marquee") {
         const w1 = screenToWorld(state.startClientX, state.startClientY);
         const w2 = screenToWorld(e.clientX, e.clientY);
@@ -1672,7 +1615,7 @@ export function WereqetBoard() {
 
       pointerStateRef.current = { kind: "none" };
     },
-    [pushUndoSnapshot, screenToWorld, wakeLoop],
+    [screenToWorld, wakeLoop],
   );
 
   const handleDeskDoubleClick = React.useCallback(
@@ -1690,38 +1633,48 @@ export function WereqetBoard() {
     [createNoteAt, screenToWorld],
   );
 
-  // Unified Breeze toggle with consistent toast & reduced-motion explanation
-  const handleToggleBreeze = React.useCallback(
-    (next: boolean) => {
-      wereqetAudio.unlock();
-      if (next && reducedMotionRef.current) {
-        setBreezeEnabled(false);
-        toast("Breeze motion is paused while Reduced Motion is enabled");
-        announce("Breeze mode unavailable with Reduced Motion enabled");
-        return;
-      }
-      setBreezeEnabled(next);
-      if (next) {
-        updateActiveBoard((board) =>
-          checkStarterLine(board, "Press B for Breeze mode"),
-        );
-      }
-      toast(next ? "Breeze mode on" : "Breeze mode off");
-      announce(next ? "Breeze mode enabled" : "Breeze mode disabled");
-    },
-    [announce, updateActiveBoard],
-  );
-
-  // Trigger manual wind gust across visible viewport
-  const handleTriggerGust = React.useCallback(() => {
+  // Snappy Group-by-color action (only groups lonely notes; existing clusters stay untouched)
+  const handleGroupByColor = React.useCallback(() => {
     wereqetAudio.unlock();
-    pushUndoSnapshot();
+    const board = activeBoardRef.current;
+    if (board.notes.length === 0) return;
+
+    const targetBoardId = board.id;
     const cam = cameraRef.current;
-    const cx = -cam.x / cam.zoom;
-    const cy = -cam.y / cam.zoom;
-    engineRef.current?.applyWindGust(cx, cy, 1, -0.22, 1.05, 1100);
+    const center = {
+      x: -cam.x / cam.zoom,
+      y: -cam.y / cam.zoom,
+    };
+
+    const prevSnapshot = {
+      notes: board.notes,
+      clusters: board.clusters,
+    };
+    const movedCount =
+      engineRef.current?.groupByTone(center, board.clusters) ?? 0;
+
+    if (movedCount === 0) {
+      toast("No loose same-color notes to group");
+      announce("No loose same-color notes to group");
+      return;
+    }
+
+    historyRef.current.push(targetBoardId, prevSnapshot);
+    updateActiveBoard((b) => checkStarterLine(b, "Press G to group by color"));
+    setEditingNoteId(null);
     wakeLoop();
-  }, [pushUndoSnapshot, wakeLoop]);
+    announce(`Grouped ${movedCount} loose notes by paper color`);
+    toast("Grouped loose notes by color", {
+      action: {
+        label: "Undo",
+        onAction: () => {
+          if (activeBoardRef.current.id === targetBoardId) {
+            handleUndo();
+          }
+        },
+      },
+    });
+  }, [announce, handleUndo, updateActiveBoard, wakeLoop]);
 
   const handleToggleTheme = React.useCallback(() => {
     const next = toggleThemeScheme();
@@ -1962,17 +1915,24 @@ export function WereqetBoard() {
       // Undo / Redo when not typing
       if (
         (e.metaKey || e.ctrlKey) &&
-        e.key.toLowerCase() === "z" &&
         !isTypingTarget(e.target) &&
         !hasOpenOverlay()
       ) {
-        e.preventDefault();
-        if (e.shiftKey) {
-          handleRedo();
-        } else {
-          handleUndo();
+        const lower = e.key.toLowerCase();
+        if (lower === "z") {
+          e.preventDefault();
+          if (e.shiftKey) {
+            handleRedo();
+          } else {
+            handleUndo();
+          }
+          return;
         }
-        return;
+        if (lower === "y" && !e.shiftKey) {
+          e.preventDefault();
+          handleRedo();
+          return;
+        }
       }
 
       // Batch Delete / Backspace when multiple notes are selected
@@ -2009,12 +1969,9 @@ export function WereqetBoard() {
       } else if (key === "/") {
         e.preventDefault();
         setSearchOpen(true);
-      } else if (key === "b" || key === "B") {
-        e.preventDefault();
-        handleToggleBreeze(!breezeEnabledRef.current);
       } else if (key === "g" || key === "G") {
         e.preventDefault();
-        handleTriggerGust();
+        handleGroupByColor();
       } else if (key === "d" || key === "D") {
         e.preventDefault();
         handleToggleTheme();
@@ -2058,12 +2015,11 @@ export function WereqetBoard() {
   }, [
     deleteNotesById,
     handleAddNoteAtCenter,
+    handleGroupByColor,
     handleRedo,
     handleResetView,
-    handleToggleBreeze,
     handleToggleMute,
     handleToggleTheme,
-    handleTriggerGust,
     handleUndo,
     searchOpen,
     shortcutsOpen,
@@ -2126,7 +2082,6 @@ export function WereqetBoard() {
       <HudBar
         boards={store.boards}
         activeBoard={activeBoard}
-        breezeEnabled={breezeEnabled}
         muted={muted}
         zoom={zoomDisplay}
         onSelectBoard={handleSelectBoard}
@@ -2136,8 +2091,7 @@ export function WereqetBoard() {
         onDeleteBoard={handleDeleteBoard}
         onResetStarter={handleResetStarter}
         onAddNote={handleAddNoteAtCenter}
-        onToggleBreeze={handleToggleBreeze}
-        onTriggerGust={handleTriggerGust}
+        onGroupByColor={handleGroupByColor}
         onToggleTheme={handleToggleTheme}
         onToggleMute={handleToggleMute}
         onZoomIn={() => zoomAtPoint(ZOOM_STEP_FACTOR)}
@@ -2222,7 +2176,6 @@ export function WereqetBoard() {
         className="wereqet-desk"
         aria-label={`Wereqet spatial desk: ${activeBoard.name}`}
         data-panning={isPanning ? "true" : "false"}
-        data-gust-mode={isGustDragging ? "true" : "false"}
         data-marquee={marqueeRect ? "true" : "false"}
         onPointerDown={handleDeskPointerDown}
         onPointerMove={handleDeskPointerMove}

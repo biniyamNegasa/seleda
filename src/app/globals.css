@@ -185,7 +185,6 @@ textarea {
   cursor: grabbing;
 }
 
-.wereqet-desk[data-gust-mode="true"],
 .wereqet-desk[data-marquee="true"] {
   cursor: crosshair;
 }
@@ -692,6 +691,7 @@ textarea {
   box-shadow: var(--hud-shadow);
   color: var(--ink-primary);
   font-size: 0.78rem;
+  white-space: nowrap;
 }
 
 /* Bottom Dock */
