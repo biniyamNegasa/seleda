@@ -253,6 +253,15 @@ export function useCamera(options: {
     const desk = deskRef.current;
     if (!desk) return;
     const onWheel = (e: WheelEvent) => {
+      // Allow native vertical scrolling inside a selected or editing fixed-height note that overflows
+      if (!e.ctrlKey && !e.metaKey && e.target instanceof Element) {
+        const scroller = e.target.closest(
+          '.wereqet-note[data-fixed-height="true"][data-selected="true"] .wereqet-note-scroll, .wereqet-note[data-fixed-height="true"][data-editing="true"] .wereqet-note-scroll',
+        );
+        if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) {
+          return;
+        }
+      }
       e.preventDefault();
       const intensity = e.ctrlKey ? 0.0085 : 0.0018;
       zoomAtPoint(Math.exp(-e.deltaY * intensity), e.clientX, e.clientY);

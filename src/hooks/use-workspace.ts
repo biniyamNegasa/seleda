@@ -7,8 +7,9 @@ import { createBlankBoard, createStarterBoard } from "../lib/wereqet/starter";
 import {
   decodeBoardFromHash,
   flushWorkspaceBeforeUnload,
+  importAssetFromDataUrl,
   loadWorkspaceAsync,
-  parseImportedBoardJson,
+  parseImportedJson,
   requestPersistentStorage,
   saveWorkspaceAsync,
   subscribeWorkspaceStorage,
@@ -50,15 +51,20 @@ export function useWorkspace(options: {
     const starter = createStarterBoard();
     return { version: 1, activeBoardId: starter.id, boards: [starter] };
   });
+  const [previewBoard, setPreviewBoard] = React.useState<Board | null>(null);
   const [hydrated, setHydrated] = React.useState(false);
 
-  const activeBoard = React.useMemo(
+  const realActiveBoard = React.useMemo(
     () => store.boards.find((b) => b.id === store.activeBoardId) ?? store.boards[0],
     [store],
   );
+  const activeBoard = previewBoard ?? realActiveBoard;
+  const isPreviewMode = previewBoard !== null;
 
   const storeRef = React.useRef(store);
   storeRef.current = store;
+  const previewBoardRef = React.useRef(previewBoard);
+  previewBoardRef.current = previewBoard;
   const activeBoardRef = React.useRef(activeBoard);
   activeBoardRef.current = activeBoard;
   const dirtyStorageRef = React.useRef(false);
@@ -92,6 +98,14 @@ export function useWorkspace(options: {
 
   const updateActiveBoard = React.useCallback(
     (updater: (board: Board) => Board) => {
+      if (previewBoardRef.current) {
+        setPreviewBoard((prev) => {
+          if (!prev) return prev;
+          const next = updater(prev);
+          return next === prev ? prev : next;
+        });
+        return;
+      }
       setStore((prev) => {
         const idx = prev.boards.findIndex((b) => b.id === prev.activeBoardId);
         if (idx === -1) return prev;
@@ -108,6 +122,7 @@ export function useWorkspace(options: {
   );
 
   const pushUndoSnapshot = React.useCallback((overrideBoard?: Board) => {
+    if (previewBoardRef.current) return;
     const board = overrideBoard ?? activeBoardRef.current;
     historyRef.current.push(board.id, {
       notes: board.notes,
@@ -119,6 +134,7 @@ export function useWorkspace(options: {
 
   const stepHistory = React.useCallback(
     (direction: "undo" | "redo"): BoardSnapshot | null => {
+      if (previewBoardRef.current) return null;
       const live = getLiveRef.current();
       const current = {
         notes: live.notes,
@@ -144,7 +160,8 @@ export function useWorkspace(options: {
   );
 
   // Client mount: load workspace from IndexedDB (migrating localStorage if needed),
-  // decode share hash, request durable storage, and subscribe to cross-tab sync.
+  // open #b= share links safely in Read-Only Preview mode, request durable storage,
+  // and subscribe to cross-tab sync.
   React.useEffect(() => {
     let cancelled = false;
     const unsubStorage = subscribeWorkspaceStorage((externalStore) => {
@@ -153,55 +170,55 @@ export function useWorkspace(options: {
       setStore(externalStore);
     });
 
+    const openShareHash = async (hash: string): Promise<boolean> => {
+      if (!hash.startsWith("#b=")) return false;
+      const sharedBoard = await decodeBoardFromHash(hash);
+      if (cancelled) return true;
+      if (sharedBoard) {
+        setPreviewBoard(sharedBoard);
+        onHydratedRef.current(sharedBoard);
+        return true;
+      }
+      window.history.replaceState(null, "", window.location.pathname);
+      toast("Share link was invalid or corrupted");
+      return false;
+    };
+
+    const onHashChange = () => {
+      if (window.location.hash.startsWith("#b=")) {
+        void openShareHash(window.location.hash);
+      }
+    };
+    window.addEventListener("hashchange", onHashChange);
+
     void requestPersistentStorage();
 
     void (async () => {
       const loaded = await loadWorkspaceAsync();
       if (cancelled) return;
       const initial = loaded.store;
+      setStore(initial);
 
-      const hash = window.location.hash;
-      if (hash.startsWith("#b=")) {
-        const sharedBoard = await decodeBoardFromHash(hash);
-        if (cancelled) return;
-        if (sharedBoard) {
-          const nextStore: WorkspaceStore = {
-            version: 1,
-            activeBoardId: sharedBoard.id,
-            boards: [sharedBoard, ...initial.boards],
-          };
-          setStore(nextStore);
-          onHydratedRef.current(sharedBoard);
-          void saveWorkspaceAsync(nextStore, new Set([sharedBoard.id]));
-          window.history.replaceState(null, "", window.location.pathname);
-          toast(`Opened shared board “${sharedBoard.name}”`);
-        } else {
-          window.history.replaceState(null, "", window.location.pathname);
-          toast("Share link was invalid or corrupted");
-          setStore(initial);
-          const active =
-            initial.boards.find((b) => b.id === initial.activeBoardId) ?? initial.boards[0];
-          onHydratedRef.current(active);
-        }
-        setHydrated(true);
-      } else {
-        setStore(initial);
+      const openedPreview = await openShareHash(window.location.hash);
+      if (cancelled) return;
+      if (!openedPreview) {
         const active =
           initial.boards.find((b) => b.id === initial.activeBoardId) ?? initial.boards[0];
         onHydratedRef.current(active);
-        setHydrated(true);
       }
+      setHydrated(true);
     })();
 
     return () => {
       cancelled = true;
+      window.removeEventListener("hashchange", onHashChange);
       unsubStorage();
     };
   }, []);
 
-  // Debounced incremental persistence to IndexedDB
+  // Debounced incremental persistence to IndexedDB (never saves preview-only boards)
   React.useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || previewBoard) return;
     const handle = window.setTimeout(() => {
       if (!dirtyStorageRef.current) return;
       const dirty = new Set(dirtyBoardIdsRef.current);
@@ -210,17 +227,20 @@ export function useWorkspace(options: {
       saveWithQuotaWarning(store, dirty);
     }, 280);
     return () => window.clearTimeout(handle);
-  }, [store, hydrated, saveWithQuotaWarning]);
+  }, [store, hydrated, previewBoard, saveWithQuotaWarning]);
 
   // Flush dirty edits promptly on tab switch (async IDB) and unload (sync fallback)
   React.useEffect(() => {
     const buildLiveSnapshot = (): { merged: WorkspaceStore; dirty: Set<string> } => {
       const current = storeRef.current;
-      const liveBoard = getLiveRef.current();
       const dirty = new Set(dirtyBoardIdsRef.current);
-      dirty.add(liveBoard.id);
       dirtyBoardIdsRef.current.clear();
       dirtyStorageRef.current = false;
+      if (previewBoardRef.current) {
+        return { merged: current, dirty };
+      }
+      const liveBoard = getLiveRef.current();
+      dirty.add(liveBoard.id);
       return {
         merged: {
           ...current,
@@ -254,6 +274,7 @@ export function useWorkspace(options: {
 
   const commitLiveBoardToStore = React.useCallback(() => {
     onBeforeSwitchRef.current();
+    if (previewBoardRef.current) return;
     const live = getLiveRef.current();
     dirtyBoardIdsRef.current.add(live.id);
     setStore((prev) => ({
@@ -262,8 +283,51 @@ export function useWorkspace(options: {
     }));
   }, []);
 
+  const clearShareHash = () => {
+    if (typeof window !== "undefined" && window.location.hash.startsWith("#b=")) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  };
+
+  const handleSavePreviewCopy = React.useCallback(() => {
+    const currentPreview = previewBoardRef.current;
+    if (!currentPreview) return;
+    onBeforeSwitchRef.current();
+    const livePreview = getLiveRef.current();
+    const savedBoard: Board = {
+      ...livePreview,
+      id: createId("board"),
+      updatedAt: Date.now(),
+    };
+    setPreviewBoard(null);
+    clearShareHash();
+    markDirty(savedBoard.id);
+    setStore((prev) => ({
+      ...prev,
+      activeBoardId: savedBoard.id,
+      boards: [savedBoard, ...prev.boards],
+    }));
+    toast(`Saved “${savedBoard.name}” to your desk`);
+  }, [markDirty]);
+
+  const handleExitPreview = React.useCallback(() => {
+    if (!previewBoardRef.current) return;
+    onBeforeSwitchRef.current();
+    setPreviewBoard(null);
+    clearShareHash();
+    toast("Returned to your desk");
+  }, []);
+
   const handleSelectBoard = React.useCallback(
     (boardId: string) => {
+      if (previewBoardRef.current) {
+        onBeforeSwitchRef.current();
+        setPreviewBoard(null);
+        clearShareHash();
+        markDirty();
+        setStore((prev) => ({ ...prev, activeBoardId: boardId }));
+        return;
+      }
       if (boardId === activeBoardRef.current.id) return;
       commitLiveBoardToStore();
       markDirty();
@@ -274,6 +338,10 @@ export function useWorkspace(options: {
 
   const handleCreateBoard = React.useCallback(() => {
     commitLiveBoardToStore();
+    if (previewBoardRef.current) {
+      setPreviewBoard(null);
+      clearShareHash();
+    }
     const fresh = createBlankBoard(getNextBoardName(storeRef.current.boards));
     markDirty(fresh.id);
     setStore((prev) => ({
@@ -286,6 +354,10 @@ export function useWorkspace(options: {
 
   const handleDuplicateBoard = React.useCallback(() => {
     const live = getLiveRef.current();
+    if (previewBoardRef.current) {
+      setPreviewBoard(null);
+      clearShareHash();
+    }
     const copy: Board = {
       ...live,
       id: createId("board"),
@@ -310,6 +382,7 @@ export function useWorkspace(options: {
 
   const handleRenameBoard = React.useCallback(
     (boardId: string, name: string) => {
+      if (previewBoardRef.current) return;
       const clean = name.trim().slice(0, BOARD_NAME_MAX_LENGTH);
       if (!clean) return;
       markDirty(boardId);
@@ -361,6 +434,10 @@ export function useWorkspace(options: {
 
   const handleResetStarter = React.useCallback(() => {
     commitLiveBoardToStore();
+    if (previewBoardRef.current) {
+      setPreviewBoard(null);
+      clearShareHash();
+    }
     const starter = createStarterBoard({ freshId: true });
     markDirty(starter.id);
     setStore((prev) => ({
@@ -375,19 +452,48 @@ export function useWorkspace(options: {
     (file: File) => {
       file
         .text()
-        .then((text) => {
-          const imported = parseImportedBoardJson(text);
+        .then(async (text) => {
+          const imported = parseImportedJson(text);
           if (!imported) {
-            toast("Invalid Wereqet board JSON file");
+            toast("Invalid Wereqet board or backup JSON file");
             return;
           }
-          markDirty(imported.id);
+
+          // Restore any embedded raster image assets into IndexedDB first
+          const assetEntries = Object.entries(imported.assets);
+          if (assetEntries.length > 0) {
+            await Promise.all(
+              assetEntries.map(([assetId, dataUrl]) => importAssetFromDataUrl(assetId, dataUrl)),
+            );
+          }
+
+          if (previewBoardRef.current) {
+            setPreviewBoard(null);
+            clearShareHash();
+          }
+
+          const prevStore = storeRef.current;
+          for (const b of imported.boards) markDirty(b.id);
           setStore((prev) => ({
             ...prev,
-            activeBoardId: imported.id,
-            boards: [imported, ...prev.boards],
+            activeBoardId: imported.activeBoardId,
+            boards: [...imported.boards, ...prev.boards],
           }));
-          toast(`Imported “${imported.name}”`);
+
+          if (imported.kind === "workspace") {
+            toast(`Restored ${imported.boards.length} boards from workspace backup`, {
+              action: {
+                label: "Undo",
+                onAction: () => {
+                  dirtyStorageRef.current = true;
+                  setStore(prevStore);
+                  toast("Undid workspace restore");
+                },
+              },
+            });
+          } else {
+            toast(`Imported “${imported.boards[0].name}”`);
+          }
         })
         .catch(() => toast("Could not read JSON file"));
     },
@@ -399,11 +505,15 @@ export function useWorkspace(options: {
     storeRef,
     activeBoard,
     activeBoardRef,
+    previewBoard,
+    isPreviewMode,
     hydrated,
     historyRef,
     updateActiveBoard,
     pushUndoSnapshot,
     stepHistory,
+    handleSavePreviewCopy,
+    handleExitPreview,
     handleSelectBoard,
     handleCreateBoard,
     handleDuplicateBoard,

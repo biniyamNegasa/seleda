@@ -11,6 +11,7 @@ import { useWorkspace } from "../../hooks/use-workspace";
 import { wereqetAudio } from "../../lib/wereqet/audio";
 import { computeBoardView, getNoteHeight } from "../../lib/wereqet/board-geometry";
 import { registerServiceWorker } from "../../lib/wereqet/pwa";
+import { getSpotlightMatchingNoteIds } from "../../lib/wereqet/search";
 import { getResolvedTheme, subscribeThemeChanges, type ResolvedTheme } from "../../lib/wereqet/theme";
 import type { Board, Camera, InkColor } from "../../lib/wereqet/types";
 import { HudBar, type InkToolMode } from "../hud-bar";
@@ -33,6 +34,7 @@ export function WereqetBoard() {
   const [muted, setMuted] = React.useState(false);
   const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
   const [searchOpen, setSearchOpen] = React.useState(false);
+  const [spotlightQuery, setSpotlightQuery] = React.useState("");
   const [mountedDialogs, setMountedDialogs] = React.useState({ search: false, shortcuts: false });
   const [resolvedTheme, setResolvedTheme] = React.useState<ResolvedTheme>("light");
   const [liveStatus, setLiveStatus] = React.useState("");
@@ -82,7 +84,9 @@ export function WereqetBoard() {
     onHydratedBoard: (b) => bridgesRef.current.onHydratedBoard(b),
     onBeforeSwitchBoard: () => bridgesRef.current.clearCamera(),
   });
-  const { activeBoard, activeBoardRef, updateActiveBoard, pushUndoSnapshot, stepHistory } = workspace;
+  const { activeBoard, activeBoardRef, isPreviewMode, previewBoard, updateActiveBoard, pushUndoSnapshot, stepHistory } = workspace;
+  const isPreviewModeRef = React.useRef(isPreviewMode);
+  isPreviewModeRef.current = isPreviewMode;
 
   const {
     engineRef,
@@ -181,6 +185,9 @@ export function WereqetBoard() {
 
   const actions = useBoardActions({
     ...shared,
+    storeRef: workspace.storeRef,
+    isPreviewModeRef,
+    onSelectBoard: workspace.handleSelectBoard,
     themeRef,
     stepHistory,
     getLiveActiveBoard,
@@ -213,13 +220,17 @@ export function WereqetBoard() {
     ...shared,
     selectedConnectorIdRef,
     inkModeRef,
+    isPreviewMode,
+    spotlightQuery,
     searchOpen,
     shortcutsOpen,
     setSearchOpen,
     setShortcutsOpen,
     setInkMode,
+    setSpotlightQuery,
     createNoteAt: actions.createNoteAt,
     handleSplitNoteIntoSheets: actions.handleSplitNoteIntoSheets,
+    handlePasteImage: actions.handleCreateImageNote,
     handleAddNoteAtCenter: actions.handleAddNoteAtCenter,
     handleUndo: actions.handleUndo,
     handleRedo: actions.handleRedo,
@@ -305,6 +316,7 @@ export function WereqetBoard() {
       setSelectedConnectorId(null);
       setInkMode("off");
       setEditingNoteId(null);
+      setSpotlightQuery("");
       renderFrameToDom(true);
       wakeLoop();
     }
@@ -321,8 +333,13 @@ export function WereqetBoard() {
   );
   collapsedLeadRef.current = boardView.collapsedLeadByNoteId;
 
+  const spotlightMatches = React.useMemo(
+    () => getSpotlightMatchingNoteIds(activeBoard, spotlightQuery),
+    [activeBoard, spotlightQuery],
+  );
+
   const selectedToolbarInfo = React.useMemo(() => {
-    if (selectedNoteIds.size !== 1 || pointerTools.draggingNoteId) return null;
+    if (isPreviewMode || selectedNoteIds.size !== 1 || pointerTools.draggingNoteId) return null;
     const [onlyId] = selectedNoteIds;
     if (!onlyId || boardView.hiddenInStackIds.has(onlyId)) return null;
     const note = activeBoard.notes.find((n) => n.id === onlyId);
@@ -338,7 +355,7 @@ export function WereqetBoard() {
       preferBottom: boardView.notesUnderClusterLabel.has(note.id),
       isClustered: Boolean(note.clusterId && boardView.clusteredIds.has(note.clusterId)),
     };
-  }, [activeBoard.notes, boardView, cameraState, engineRef, measuredHeightsRef, pointerTools.draggingNoteId, selectedNoteIds, viewportSize]);
+  }, [activeBoard.notes, boardView, cameraState, engineRef, isPreviewMode, measuredHeightsRef, pointerTools.draggingNoteId, selectedNoteIds, viewportSize]);
 
   const handleToggleMinimap = React.useCallback(() => setMinimapOpen((p) => !p), []);
   const handleZoomIn = React.useCallback(() => zoomAtPoint(ZOOM_STEP_FACTOR), [zoomAtPoint]);
@@ -346,6 +363,14 @@ export function WereqetBoard() {
   const handleOpenSearch = React.useCallback(() => setSearchOpen(true), []);
   const handleOpenShortcuts = React.useCallback(() => setShortcutsOpen(true), []);
   const handleCancelConnect = React.useCallback(() => setPendingConnectFromId(null), []);
+  const handleClearSpotlight = React.useCallback(() => setSpotlightQuery(""), []);
+  const handleDropImageFile = React.useCallback(
+    (file: File, clientX: number, clientY: number) => {
+      const world = screenToWorld(clientX, clientY);
+      void actions.handleCreateImageNote(file, world.x, world.y);
+    },
+    [actions, screenToWorld],
+  );
   const handleBatchDelete = React.useCallback(
     () => actions.deleteNotesById(new Set(selectedIdsRef.current)),
     [actions],
@@ -365,16 +390,25 @@ export function WereqetBoard() {
       onDeskPointerDown: pointerTools.handleDeskPointerDown,
       onDeskPointerMove: pointerTools.handleDeskPointerMove,
       onDeskPointerUp: pointerTools.finishPointerInteraction,
-      onDeskDoubleClick: pointerTools.handleDeskDoubleClick,
+      onDeskDoubleClick: (e: React.MouseEvent<HTMLDivElement>) => {
+        if (!isPreviewModeRef.current) pointerTools.handleDeskDoubleClick(e);
+      },
       onChangeClusterLabel: actions.handleChangeClusterLabel,
       onToggleCollapseCluster: actions.handleToggleCollapseCluster,
-      onSelectConnector: setSelectedConnectorId,
+      onTidyCluster: actions.handleTidyCluster,
+      onSelectConnector: (id: string | null) => {
+        if (!isPreviewModeRef.current) setSelectedConnectorId(id);
+      },
       onUpdateConnectorLabel: actions.handleUpdateConnectorLabel,
       onToggleConnectorColor: actions.handleToggleConnectorColor,
       onDeleteConnector: actions.handleDeleteConnector,
-      onNotePointerDown: pointerTools.handleNotePointerDown,
+      onNotePointerDown: (noteId: string, e: React.PointerEvent<HTMLElement>) => {
+        if (!isPreviewModeRef.current) pointerTools.handleNotePointerDown(noteId, e);
+      },
       onStartResize: pointerTools.handleStartResize,
       onKeyboardResize: actions.handleKeyboardResize,
+      onKeyboardResizeHeight: actions.handleKeyboardResizeHeight,
+      onResetHeight: actions.handleResetNoteHeight,
       onStartConnect: pointerTools.handleStartConnect,
       onKeyboardConnect: actions.handleKeyboardConnect,
       onSelectNote: actions.handleSelectSingleNote,
@@ -389,8 +423,10 @@ export function WereqetBoard() {
       onAddNote: actions.handleAddNoteAtCenter,
       onInsertTemplate: actions.handleInsertTemplate,
       onResetStarter: workspace.handleResetStarter,
+      onDropImageFile: handleDropImageFile,
+      onDropJsonFile: workspace.handleImportJsonFile,
     }),
-    [actions, pointerTools.finishPointerInteraction, pointerTools.handleDeskDoubleClick, pointerTools.handleDeskPointerDown, pointerTools.handleDeskPointerMove, pointerTools.handleNotePointerDown, pointerTools.handleStartConnect, pointerTools.handleStartResize, workspace.handleResetStarter],
+    [actions, handleDropImageFile, pointerTools.finishPointerInteraction, pointerTools.handleDeskDoubleClick, pointerTools.handleDeskPointerDown, pointerTools.handleDeskPointerMove, pointerTools.handleNotePointerDown, pointerTools.handleStartConnect, pointerTools.handleStartResize, workspace.handleImportJsonFile, workspace.handleResetStarter],
   );
 
   return (
@@ -407,6 +443,7 @@ export function WereqetBoard() {
         inkMode={inkMode}
         inkColor={inkColor}
         strokeCount={activeBoard.strokes?.length ?? 0}
+        readOnly={isPreviewMode}
         onSelectBoard={workspace.handleSelectBoard}
         onCreateBoard={workspace.handleCreateBoard}
         onDuplicateBoard={workspace.handleDuplicateBoard}
@@ -428,20 +465,28 @@ export function WereqetBoard() {
         onExportPng={actions.handleExportPng}
         onExportMarkdown={actions.handleExportMarkdown}
         onExportJson={actions.handleExportJson}
+        onExportWorkspaceBackup={actions.handleExportWorkspaceBackup}
         onImportJsonFile={workspace.handleImportJsonFile}
         onOpenSearch={handleOpenSearch}
         onOpenShortcuts={handleOpenShortcuts}
       />
 
       <BatchToolbar
+        previewBoardName={previewBoard ? previewBoard.name : null}
         pendingConnectFromId={pendingConnectFromId}
-        multiSelectCount={selectedNoteIds.size}
+        multiSelectCount={isPreviewMode ? 0 : selectedNoteIds.size}
+        spotlightQuery={spotlightQuery}
+        spotlightMatchCount={spotlightMatches?.size ?? 0}
         allNotesOffscreen={allNotesOffscreen}
+        onSavePreviewCopy={workspace.handleSavePreviewCopy}
+        onExitPreview={workspace.handleExitPreview}
         onCancelConnect={handleCancelConnect}
         onBatchTone={actions.handleBatchTone}
+        onBatchTidy={actions.handleBatchTidy}
         onBatchTogglePin={actions.handleBatchTogglePin}
         onBatchDelete={handleBatchDelete}
         onClearSelection={handleClearSelection}
+        onClearSpotlight={handleClearSpotlight}
         onResetView={handleResetView}
       />
 
@@ -463,6 +508,8 @@ export function WereqetBoard() {
         marqueeRect={pointerTools.marqueeRect}
         inkMode={inkMode}
         strokeCount={activeBoard.strokes?.length ?? 0}
+        readOnly={isPreviewMode}
+        spotlightMatches={spotlightMatches}
         refs={canvasRefs}
         register={canvasRegister}
         handlers={canvasHandlers}
@@ -482,6 +529,8 @@ export function WereqetBoard() {
           onTogglePin={actions.handleTogglePin}
           onInsertChecklist={actions.handleInsertChecklistForNote}
           onInsertDiagram={actions.handleInsertDiagramForNote}
+          onFormatMarkdown={actions.handleFormatNote}
+          onResetHeight={actions.handleResetNoteHeight}
           onPeel={actions.handlePeel}
           onDuplicate={actions.handleDuplicate}
           onDelete={actions.handleDeleteNote}
@@ -504,8 +553,11 @@ export function WereqetBoard() {
           <LazySearchDialog
             open={searchOpen}
             board={activeBoard}
+            boards={isPreviewMode ? [activeBoard] : workspace.store.boards}
+            spotlightQuery={spotlightQuery}
             onOpenChange={setSearchOpen}
             onJumpToNote={actions.handleJumpToNote}
+            onApplySpotlight={setSpotlightQuery}
           />
         </React.Suspense>
       ) : null}

@@ -1,13 +1,30 @@
 "use client";
 
 import * as React from "react";
+import type { ResizeAxis } from "../hooks/use-pointer-tools";
+import {
+  applyMarkdownFormat,
+  continueMarkdownListOnEnter,
+  parseInlineMarkdown,
+  parseMarkdownBlocks,
+  stripInlineMarkdown,
+  type MarkdownFormatAction,
+} from "../lib/wereqet/markdown";
 import {
   isPeleLoaded,
   parseNoteSegments,
   preloadPele,
   renderPeleDiagram,
 } from "../lib/wereqet/pele";
-import { NOTE_MAX_WIDTH, NOTE_MIN_WIDTH, type Note } from "../lib/wereqet/types";
+import { getAssetObjectUrl, getCachedAssetUrl } from "../lib/wereqet/storage/assets";
+import {
+  NOTE_MAX_HEIGHT,
+  NOTE_MAX_WIDTH,
+  NOTE_MIN_HEIGHT,
+  NOTE_MIN_WIDTH,
+  type Note,
+  type NoteImage,
+} from "../lib/wereqet/types";
 
 interface NoteCardProps {
   note: Note;
@@ -17,12 +34,16 @@ interface NoteCardProps {
   isClustered: boolean;
   collapsedStackCount?: number;
   hiddenInStack?: boolean;
+  dimmed?: boolean;
+  readOnly?: boolean;
   connectTarget?: boolean;
   pendingConnectFromId?: string | null;
   registerElement: (id: string, el: HTMLElement | null) => void;
   onPointerDown: (noteId: string, event: React.PointerEvent<HTMLElement>) => void;
-  onStartResize: (noteId: string, event: React.PointerEvent<HTMLElement>) => void;
+  onStartResize: (noteId: string, event: React.PointerEvent<HTMLElement>, axis?: ResizeAxis) => void;
   onKeyboardResize: (noteId: string, deltaPx: number) => void;
+  onKeyboardResizeHeight: (noteId: string, deltaPx: number) => void;
+  onResetHeight: (noteId: string) => void;
   onStartConnect: (noteId: string, event: React.PointerEvent<HTMLElement>) => void;
   onKeyboardConnect: (noteId: string) => void;
   onExpandStack?: (clusterId: string) => void;
@@ -38,76 +59,161 @@ interface NoteCardProps {
 }
 
 const CHECK_LINE_RE = /^(\s*-\s*\[)([ xX])(\]\s*)(.*)$/;
-const URL_SPLIT_RE = /(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
 const LARGE_DIAGRAM_CHARS = 320;
 const LARGE_DIAGRAM_LINES = 14;
 
-function renderInlineTextWithLinks(text: string): React.ReactNode {
-  if (!text.includes("http://") && !text.includes("https://")) return text;
-  return text.split(URL_SPLIT_RE).map((part, idx) =>
-    part.startsWith("http://") || part.startsWith("https://") ? (
-      <a
-        key={idx}
-        href={part}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="wereqet-note-link"
-        onPointerDown={(e) => e.stopPropagation()}
-        onDoubleClick={(e) => e.stopPropagation()}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {part}
-      </a>
-    ) : (
-      <React.Fragment key={idx}>{part}</React.Fragment>
-    ),
-  );
+function renderInlineMarkdown(text: string): React.ReactNode {
+  const tokens = parseInlineMarkdown(text);
+  if (tokens.length === 0) return "\u00A0";
+  return tokens.map((tok, idx) => {
+    switch (tok.kind) {
+      case "code":
+        return (
+          <code key={idx} className="wereqet-md-code">
+            {tok.text}
+          </code>
+        );
+      case "link":
+        return (
+          <a
+            key={idx}
+            href={tok.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="wereqet-note-link"
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {tok.label}
+          </a>
+        );
+      case "bold-italic":
+        return (
+          <strong key={idx}>
+            <em>{tok.text}</em>
+          </strong>
+        );
+      case "bold":
+        return <strong key={idx}>{tok.text}</strong>;
+      case "italic":
+        return <em key={idx}>{tok.text}</em>;
+      case "strike":
+        return (
+          <del key={idx} className="wereqet-md-strike">
+            {tok.text}
+          </del>
+        );
+      case "highlight":
+        return (
+          <mark key={idx} className="wereqet-md-mark">
+            {tok.text}
+          </mark>
+        );
+      default:
+        return <React.Fragment key={idx}>{tok.text}</React.Fragment>;
+    }
+  });
 }
 
-function renderPlainTextBlock(
+function renderMarkdownTextBlock(
   text: string,
   startLine: number,
   noteId: string,
   onToggleCheckbox: (lineIndex: number) => void,
 ) {
-  return text.split("\n").map((line, offset) => {
-    const lineIndex = startLine + offset;
-    const match = CHECK_LINE_RE.exec(line);
-    if (match) {
-      const checked = match[2].toLowerCase() === "x";
-      const label = match[4];
-      const checkId = `chk_${noteId}_${lineIndex}`;
-      return (
-        <div
-          key={lineIndex}
-          className="wereqet-check-row"
-          onPointerDown={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
-        >
-          <input
-            id={checkId}
-            type="checkbox"
-            className="wereqet-check-box"
-            checked={checked}
-            onChange={() => onToggleCheckbox(lineIndex)}
-            aria-label={label || `Checklist item ${lineIndex + 1}`}
-          />
-          <label
-            htmlFor={checkId}
-            className="wereqet-check-text"
-            data-checked={checked ? "true" : "false"}
-            onClick={(e) => e.stopPropagation()}
+  const blocks = parseMarkdownBlocks(text, startLine);
+  return blocks.map((block) => {
+    switch (block.kind) {
+      case "heading":
+        return (
+          <div key={block.lineIndex} className={`wereqet-md-h${block.level}`}>
+            {renderInlineMarkdown(block.text)}
+          </div>
+        );
+      case "hr":
+        return <hr key={block.lineIndex} className="wereqet-md-hr" />;
+      case "code-block":
+        return (
+          <pre
+            key={block.lineIndex}
+            className="wereqet-md-pre"
+            onPointerDown={(e) => e.stopPropagation()}
           >
-            {label ? renderInlineTextWithLinks(label) : "\u00A0"}
-          </label>
-        </div>
-      );
+            <code>{block.code || "\u00A0"}</code>
+          </pre>
+        );
+      case "quote":
+        return (
+          <div key={block.lineIndex} className="wereqet-md-quote">
+            {block.text ? renderInlineMarkdown(block.text) : "\u00A0"}
+          </div>
+        );
+      case "checklist": {
+        const checkId = `chk_${noteId}_${block.lineIndex}`;
+        const label = block.text;
+        return (
+          <div
+            key={block.lineIndex}
+            className="wereqet-check-row"
+            style={block.indent > 0 ? { paddingLeft: `${block.indent * 16}px` } : undefined}
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            <input
+              id={checkId}
+              type="checkbox"
+              className="wereqet-check-box"
+              checked={block.checked}
+              onChange={() => onToggleCheckbox(block.lineIndex)}
+              aria-label={stripInlineMarkdown(label) || `Checklist item ${block.lineIndex + 1}`}
+            />
+            <label
+              htmlFor={checkId}
+              className="wereqet-check-text"
+              data-checked={block.checked ? "true" : "false"}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {label ? renderInlineMarkdown(label) : "\u00A0"}
+            </label>
+          </div>
+        );
+      }
+      case "bullet":
+        return (
+          <div
+            key={block.lineIndex}
+            className="wereqet-md-list-row"
+            style={block.indent > 0 ? { paddingLeft: `${block.indent * 16}px` } : undefined}
+          >
+            <span className="wereqet-md-bullet" aria-hidden="true">
+              •
+            </span>
+            <span className="wereqet-md-list-text">{renderInlineMarkdown(block.text)}</span>
+          </div>
+        );
+      case "ordered":
+        return (
+          <div
+            key={block.lineIndex}
+            className="wereqet-md-list-row"
+            style={block.indent > 0 ? { paddingLeft: `${block.indent * 16}px` } : undefined}
+          >
+            <span className="wereqet-md-num" aria-hidden="true">
+              {block.marker}
+            </span>
+            <span className="wereqet-md-list-text">{renderInlineMarkdown(block.text)}</span>
+          </div>
+        );
+      case "blank":
+        return (
+          <div key={block.lineIndex} className="wereqet-md-blank">
+            {"\u00A0"}
+          </div>
+        );
+      default:
+        return <div key={block.lineIndex}>{renderInlineMarkdown(block.text)}</div>;
     }
-    return (
-      <div key={lineIndex}>
-        {line.length > 0 ? renderInlineTextWithLinks(line) : "\u00A0"}
-      </div>
-    );
   });
 }
 
@@ -123,7 +229,6 @@ const PeleDiagramBlock = React.memo(function PeleDiagramBlock({
   const [peleReady, setPeleReady] = React.useState(isPeleLoaded);
   const [debouncedCode, setDebouncedCode] = React.useState(code);
 
-  // Lazy-load `pele` chunk once on first diagram mount
   React.useEffect(() => {
     if (peleReady) return;
     let active = true;
@@ -135,7 +240,6 @@ const PeleDiagramBlock = React.memo(function PeleDiagramBlock({
     };
   }, [peleReady]);
 
-  // Keep short diagrams instant; debounce live edits on large diagrams so typing stays < 50ms INP
   const isLarge =
     live && (code.length > LARGE_DIAGRAM_CHARS || code.split("\n").length > LARGE_DIAGRAM_LINES);
 
@@ -180,6 +284,57 @@ const PeleDiagramBlock = React.memo(function PeleDiagramBlock({
   );
 });
 
+const NoteImageFrame = React.memo(function NoteImageFrame({ image }: { image: NoteImage }) {
+  const [url, setUrl] = React.useState<string | null>(() => getCachedAssetUrl(image.assetId));
+  const [missing, setMissing] = React.useState(false);
+
+  React.useEffect(() => {
+    const cached = getCachedAssetUrl(image.assetId);
+    if (cached) {
+      setUrl(cached);
+      setMissing(false);
+      return;
+    }
+    let active = true;
+    void getAssetObjectUrl(image.assetId).then((loaded) => {
+      if (!active) return;
+      if (loaded) {
+        setUrl(loaded);
+        setMissing(false);
+      } else {
+        setMissing(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [image.assetId]);
+
+  const aspectRatio = `${Math.max(1, image.width)} / ${Math.max(1, image.height)}`;
+
+  return (
+    <figure className="wereqet-note-photo" style={{ aspectRatio }}>
+      {url ? (
+        <img
+          src={url}
+          alt={image.alt || "Attached paper note image"}
+          className="wereqet-note-photo-img"
+          draggable={false}
+          decoding="async"
+        />
+      ) : (
+        <div
+          className="wereqet-note-photo-fallback"
+          role="img"
+          aria-label={image.alt || "Local image"}
+        >
+          {missing ? "Local image unavailable in link preview" : "Loading image…"}
+        </div>
+      )}
+    </figure>
+  );
+});
+
 export const NoteCard = React.memo(function NoteCard({
   note,
   selected,
@@ -188,12 +343,16 @@ export const NoteCard = React.memo(function NoteCard({
   isClustered,
   collapsedStackCount = 0,
   hiddenInStack = false,
+  dimmed = false,
+  readOnly = false,
   connectTarget = false,
   pendingConnectFromId = null,
   registerElement,
   onPointerDown,
   onStartResize,
   onKeyboardResize,
+  onKeyboardResizeHeight,
+  onResetHeight,
   onStartConnect,
   onKeyboardConnect,
   onExpandStack,
@@ -209,6 +368,7 @@ export const NoteCard = React.memo(function NoteCard({
 }: NoteCardProps) {
   const articleRef = React.useRef<HTMLElement | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const hasFixedHeight = typeof note.height === "number";
 
   const setRef = React.useCallback(
     (el: HTMLElement | null) => {
@@ -233,22 +393,31 @@ export const NoteCard = React.memo(function NoteCard({
       ta.focus();
       ta.selectionStart = ta.value.length;
       ta.selectionEnd = ta.value.length;
-      ta.style.height = "auto";
-      ta.style.height = `${Math.max(44, ta.scrollHeight)}px`;
+      if (!hasFixedHeight) {
+        ta.style.height = "auto";
+        ta.style.height = `${Math.max(44, ta.scrollHeight)}px`;
+      } else {
+        ta.style.height = "";
+      }
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [editing]);
+  }, [editing, hasFixedHeight]);
 
   React.useEffect(() => {
     if (editing && textareaRef.current) {
       const ta = textareaRef.current;
-      ta.style.height = "auto";
-      ta.style.height = `${Math.max(44, ta.scrollHeight)}px`;
+      if (!hasFixedHeight) {
+        ta.style.height = "auto";
+        ta.style.height = `${Math.max(44, ta.scrollHeight)}px`;
+      } else {
+        ta.style.height = "";
+      }
     }
-  }, [editing, note.text, note.width]);
+  }, [editing, hasFixedHeight, note.text, note.width, note.height]);
 
   const handleToggleCheckbox = React.useCallback(
     (lineIndex: number) => {
+      if (readOnly) return;
       const lines = note.text.split("\n");
       const line = lines[lineIndex];
       if (!line) return;
@@ -258,11 +427,11 @@ export const NoteCard = React.memo(function NoteCard({
       lines[lineIndex] = `${match[1]}${nextMark}${match[3]}${match[4]}`;
       onChangeText(note.id, lines.join("\n"));
     },
-    [note.id, note.text, onChangeText],
+    [note.id, note.text, onChangeText, readOnly],
   );
 
   const handleArticleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (editing || e.target !== articleRef.current) return;
+    if (editing || readOnly || e.target !== articleRef.current) return;
 
     if (
       pendingConnectFromId &&
@@ -335,31 +504,49 @@ export const NoteCard = React.memo(function NoteCard({
       return;
     }
 
+    // Rich Markdown formatting shortcuts: Cmd/Ctrl + B / I / E / Shift+X
+    if (e.metaKey || e.ctrlKey) {
+      const lower = e.key.toLowerCase();
+      let formatAction: MarkdownFormatAction | null = null;
+      if (lower === "b" && !e.shiftKey) formatAction = "bold";
+      else if (lower === "i" && !e.shiftKey) formatAction = "italic";
+      else if (lower === "e" && !e.shiftKey) formatAction = "code";
+      else if (lower === "x" && e.shiftKey) formatAction = "strike";
+
+      if (formatAction) {
+        e.preventDefault();
+        e.stopPropagation();
+        const ta = e.currentTarget;
+        const next = applyMarkdownFormat(ta.value, ta.selectionStart, ta.selectionEnd, formatAction);
+        onChangeText(note.id, next.value);
+        window.requestAnimationFrame(() => {
+          ta.selectionStart = next.selectionStart;
+          ta.selectionEnd = next.selectionEnd;
+        });
+        return;
+      }
+    }
+
+    // Smart Enter continuation for checklists, bullets, and numbered lists
     if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
       const ta = e.currentTarget;
-      const start = ta.selectionStart;
-      if (start === ta.selectionEnd) {
-        const value = ta.value;
-        const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-        const match = CHECK_LINE_RE.exec(value.slice(lineStart, start));
-        if (match) {
+      if (ta.selectionStart === ta.selectionEnd) {
+        const continued = continueMarkdownListOnEnter(ta.value, ta.selectionStart);
+        if (continued) {
           e.preventDefault();
-          const hasContent = match[4].trim().length > 0;
-          const nextValue = hasContent
-            ? value.slice(0, start) + "\n- [ ] " + value.slice(start)
-            : value.slice(0, lineStart) + value.slice(start);
-          const nextCaret = hasContent ? start + 7 : lineStart;
-          onChangeText(note.id, nextValue);
+          onChangeText(note.id, continued.value);
           window.requestAnimationFrame(() => {
-            ta.selectionStart = nextCaret;
-            ta.selectionEnd = nextCaret;
+            ta.selectionStart = continued.caret;
+            ta.selectionEnd = continued.caret;
           });
         }
       }
     }
   };
 
-  const firstLine = note.text.split("\n")[0]?.trim() || "Empty note";
+  const rawFirstLine = note.text.split("\n")[0]?.trim() || "";
+  const firstLine =
+    stripInlineMarkdown(rawFirstLine.replace(/^#{1,3}\s+/, "")) || note.image?.alt || "Empty note";
   const accessibleName = firstLine.length > 48 ? `${firstLine.slice(0, 48)}…` : firstLine;
   const initialTransform = `translate(${Math.round(note.x)}px, ${Math.round(note.y)}px) rotate(${note.angle.toFixed(2)}deg)`;
 
@@ -369,6 +556,7 @@ export const NoteCard = React.memo(function NoteCard({
       className="wereqet-note"
       style={{
         width: `${note.width}px`,
+        ...(hasFixedHeight ? { height: `${note.height}px` } : {}),
         transform: initialTransform,
         zIndex: note.zOrder + (dragging ? 1200 : selected ? 700 : 0),
       }}
@@ -379,6 +567,9 @@ export const NoteCard = React.memo(function NoteCard({
       data-dragging={dragging ? "true" : "false"}
       data-pinned={note.pinned ? "true" : "false"}
       data-has-diagram={hasDiagram ? "true" : "false"}
+      data-has-image={note.image ? "true" : "false"}
+      data-fixed-height={hasFixedHeight ? "true" : "false"}
+      data-dimmed={dimmed ? "true" : "false"}
       data-stack-lead={collapsedStackCount > 1 ? "true" : "false"}
       data-hidden-stack={hiddenInStack ? "true" : "false"}
       data-connect-target={
@@ -405,7 +596,7 @@ export const NoteCard = React.memo(function NoteCard({
         e.stopPropagation();
         if (collapsedStackCount > 1 && note.clusterId && onExpandStack) {
           onExpandStack(note.clusterId);
-        } else {
+        } else if (!readOnly) {
           onStartEdit(note.id);
         }
       }}
@@ -413,7 +604,7 @@ export const NoteCard = React.memo(function NoteCard({
     >
       {note.pinned ? <span className="wereqet-pinhead" aria-hidden="true" /> : null}
 
-      {!editing && !dragging && !hiddenInStack ? (
+      {!readOnly && !editing && !dragging && !hiddenInStack ? (
         <button
           type="button"
           className="wereqet-connect-handle"
@@ -436,38 +627,95 @@ export const NoteCard = React.memo(function NoteCard({
         />
       ) : null}
 
-      {!dragging && !hiddenInStack ? (
-        <div
-          className="wereqet-resize-handle"
-          role="separator"
-          tabIndex={0}
-          aria-orientation="vertical"
-          aria-valuenow={Math.round(note.width)}
-          aria-valuemin={NOTE_MIN_WIDTH}
-          aria-valuemax={NOTE_MAX_WIDTH}
-          aria-label="Resize note width (drag or press Left and Right arrow keys)"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onStartResize(note.id, e);
-          }}
-          onKeyDown={(e) => {
-            const step = e.shiftKey ? 48 : 16;
-            if (e.key === "ArrowRight") {
-              e.preventDefault();
+      {!readOnly && !dragging && !hiddenInStack ? (
+        <>
+          <div
+            className="wereqet-resize-handle"
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-valuenow={Math.round(note.width)}
+            aria-valuemin={NOTE_MIN_WIDTH}
+            aria-valuemax={NOTE_MAX_WIDTH}
+            aria-label="Resize note width (drag or press Left and Right arrow keys)"
+            onPointerDown={(e) => {
               e.stopPropagation();
-              onKeyboardResize(note.id, step);
-            } else if (e.key === "ArrowLeft") {
-              e.preventDefault();
+              onStartResize(note.id, e, "width");
+            }}
+            onKeyDown={(e) => {
+              const step = e.shiftKey ? 48 : 16;
+              if (e.key === "ArrowRight") {
+                e.preventDefault();
+                e.stopPropagation();
+                onKeyboardResize(note.id, step);
+              } else if (e.key === "ArrowLeft") {
+                e.preventDefault();
+                e.stopPropagation();
+                onKeyboardResize(note.id, -step);
+              }
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+          />
+
+          <div
+            className="wereqet-resize-handle-bottom"
+            role="separator"
+            tabIndex={0}
+            aria-orientation="horizontal"
+            aria-valuenow={Math.round(note.height ?? 136)}
+            aria-valuemin={NOTE_MIN_HEIGHT}
+            aria-valuemax={NOTE_MAX_HEIGHT}
+            aria-label="Resize note height (drag, press Up or Down arrow keys, or double-click to auto-fit)"
+            title={hasFixedHeight ? "Drag height · Double-click to auto-fit" : "Drag to resize height"}
+            onPointerDown={(e) => {
               e.stopPropagation();
-              onKeyboardResize(note.id, -step);
+              onStartResize(note.id, e, "height");
+            }}
+            onKeyDown={(e) => {
+              const step = e.shiftKey ? 48 : 16;
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                e.stopPropagation();
+                onKeyboardResizeHeight(note.id, step);
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                e.stopPropagation();
+                onKeyboardResizeHeight(note.id, -step);
+              } else if (e.key === "0" || e.key === "Backspace") {
+                e.preventDefault();
+                e.stopPropagation();
+                onResetHeight(note.id);
+              }
+            }}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onResetHeight(note.id);
+            }}
+          />
+
+          <div
+            className="wereqet-resize-handle-corner"
+            aria-hidden="true"
+            title={
+              hasFixedHeight
+                ? "Drag corner to resize · Double-click to reset height"
+                : "Drag corner to resize width & height"
             }
-          }}
-          onDoubleClick={(e) => e.stopPropagation()}
-        />
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onStartResize(note.id, e, "corner");
+            }}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onResetHeight(note.id);
+            }}
+          />
+        </>
       ) : null}
 
-      {editing ? (
-        <div className="wereqet-note-editor">
+      {editing && !readOnly ? (
+        <div className="wereqet-note-editor wereqet-note-scroll">
+          {note.image ? <NoteImageFrame image={note.image} /> : null}
           {diagramBlocks.length > 0 ? (
             <div
               className="wereqet-pele-live-preview"
@@ -490,7 +738,7 @@ export const NoteCard = React.memo(function NoteCard({
             data-code={hasDiagram ? "true" : "false"}
             value={note.text}
             aria-label="Edit paper note text"
-            placeholder="Write a thought… (- [ ] for checklists, ```mermaid for diagrams)"
+            placeholder="Write in Markdown… (# heading, **bold**, - [ ] task, ```mermaid)"
             onChange={(e) => onChangeText(note.id, e.target.value)}
             onBlur={() => onStopEdit(note.id)}
             onPointerDown={(e) => e.stopPropagation()}
@@ -498,9 +746,12 @@ export const NoteCard = React.memo(function NoteCard({
           />
         </div>
       ) : (
-        <div className="wereqet-note-body">
+        <div className="wereqet-note-body wereqet-note-scroll">
+          {note.image ? <NoteImageFrame image={note.image} /> : null}
           {!note.text.trim() ? (
-            <span className="wereqet-note-placeholder">Write a thought...</span>
+            note.image ? null : (
+              <span className="wereqet-note-placeholder">Write a thought...</span>
+            )
           ) : (
             segments.map((seg, idx) =>
               seg.kind === "diagram" ? (
@@ -511,7 +762,7 @@ export const NoteCard = React.memo(function NoteCard({
                 />
               ) : (
                 <React.Fragment key={`t_${idx}`}>
-                  {renderPlainTextBlock(seg.text, seg.startLine, note.id, handleToggleCheckbox)}
+                  {renderMarkdownTextBlock(seg.text, seg.startLine, note.id, handleToggleCheckbox)}
                 </React.Fragment>
               ),
             )

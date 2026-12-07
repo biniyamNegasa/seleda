@@ -25,6 +25,8 @@ export interface DeskShortcutsDeps {
   selectedConnectorIdRef: React.RefObject<string | null>;
   pendingConnectFromIdRef: React.RefObject<string | null>;
   inkModeRef: React.RefObject<InkToolMode>;
+  isPreviewMode: boolean;
+  spotlightQuery: string;
   searchOpen: boolean;
   shortcutsOpen: boolean;
   setSearchOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -34,8 +36,10 @@ export interface DeskShortcutsDeps {
   setSelectedConnectorId: React.Dispatch<React.SetStateAction<string | null>>;
   setSelectedNoteIds: React.Dispatch<React.SetStateAction<Set<string>>>;
   setPendingConnectFromId: React.Dispatch<React.SetStateAction<string | null>>;
+  setSpotlightQuery: React.Dispatch<React.SetStateAction<string>>;
   createNoteAt: (worldX: number, worldY: number, opts?: { text?: string; autoEdit?: boolean }) => string;
   handleSplitNoteIntoSheets: (sourceNoteId: string, items: string[]) => void;
+  handlePasteImage: (file: File | Blob) => void;
   handleAddNoteAtCenter: () => void;
   handleUndo: () => boolean;
   handleRedo: () => boolean;
@@ -60,7 +64,24 @@ export function useDeskShortcuts(deps: DeskShortcutsDeps) {
     };
 
     const onPaste = (e: ClipboardEvent) => {
-      if (isTypingTarget(e.target) || hasOpenOverlay()) return;
+      if (isTypingTarget(e.target) || hasOpenOverlay() || depsRef.current.isPreviewMode) return;
+
+      // Check for pasted image files first (screenshots, copied photos)
+      const items = e.clipboardData?.items;
+      if (items) {
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (item.kind === "file" && item.type.startsWith("image/")) {
+            const file = item.getAsFile();
+            if (file) {
+              e.preventDefault();
+              depsRef.current.handlePasteImage(file);
+              return;
+            }
+          }
+        }
+      }
+
       const text = e.clipboardData?.getData("text/plain")?.trim();
       if (!text) return;
       e.preventDefault();
@@ -91,7 +112,7 @@ export function useDeskShortcuts(deps: DeskShortcutsDeps) {
         return;
       }
 
-      if ((e.metaKey || e.ctrlKey) && !isTypingTarget(e.target) && !hasOpenOverlay()) {
+      if ((e.metaKey || e.ctrlKey) && !isTypingTarget(e.target) && !hasOpenOverlay() && !d.isPreviewMode) {
         const lower = e.key.toLowerCase();
         if (lower === "z") {
           e.preventDefault();
@@ -106,7 +127,12 @@ export function useDeskShortcuts(deps: DeskShortcutsDeps) {
         }
       }
 
-      if ((e.key === "Delete" || e.key === "Backspace") && !isTypingTarget(e.target) && !hasOpenOverlay()) {
+      if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        !isTypingTarget(e.target) &&
+        !hasOpenOverlay() &&
+        !d.isPreviewMode
+      ) {
         if (d.selectedConnectorIdRef.current) {
           e.preventDefault();
           d.handleDeleteConnector(d.selectedConnectorIdRef.current);
@@ -131,16 +157,16 @@ export function useDeskShortcuts(deps: DeskShortcutsDeps) {
       if (d.shortcutsOpen || d.searchOpen || hasOpenOverlay()) return;
 
       const key = e.key;
-      if ((key === "n" || key === "N") && !e.repeat) {
+      if ((key === "n" || key === "N") && !e.repeat && !d.isPreviewMode) {
         e.preventDefault();
         pendingNewNoteKey = true;
       } else if (key === "/") {
         e.preventDefault();
         d.setSearchOpen(true);
-      } else if (key === "i" || key === "I") {
+      } else if ((key === "i" || key === "I") && !d.isPreviewMode) {
         e.preventDefault();
         d.setInkMode((prev) => (prev === "off" ? "pen" : "off"));
-      } else if (key === "g" || key === "G") {
+      } else if ((key === "g" || key === "G") && !d.isPreviewMode) {
         e.preventDefault();
         d.handleGroupByColor();
       } else if (key === "d" || key === "D") {
@@ -170,6 +196,8 @@ export function useDeskShortcuts(deps: DeskShortcutsDeps) {
           d.setSelectedConnectorId(null);
         } else if (d.selectedIdsRef.current.size > 0) {
           d.setSelectedNoteIds(new Set());
+        } else if (d.spotlightQuery) {
+          d.setSpotlightQuery("");
         }
       }
     };

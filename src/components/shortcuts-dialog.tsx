@@ -37,7 +37,7 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ["Cmd/Ctrl", "Z"], label: "Undo (add Shift or Ctrl+Y to Redo)" },
   { keys: ["Alt", "Drag note"], label: "Peel a single note free from a cluster or stack" },
   { keys: ["Shift", "Click"], label: "Multi-select notes (or drag empty desk with Cmd/Ctrl)" },
-  { keys: ["Cmd/Ctrl", "V"], label: "Paste text onto desk (multi-item lists offer 1-click split)" },
+  { keys: ["Cmd/Ctrl", "V"], label: "Paste text, lists (1-click split), or screenshots/images" },
   { keys: ["D"], label: "Toggle Daylight / Night lamp theme" },
   { keys: ["M"], label: "Toggle procedural paper & magnet sound" },
   { keys: ["0"], label: "Reset view / fit notes on desk" },
@@ -149,8 +149,10 @@ export function ShortcutsDialog({
         </ul>
 
         <p className="wereqet-dialog-tip">
-          Tip: Start any line with <code>- [ ] </code> to create an interactive checklist item
-          (pressing Enter auto-continues). Everything auto-saves locally on your device.
+          Tip: Notes support Markdown (<code># headings</code>, <code>**bold**</code>,{" "}
+          <code>*italic*</code>, <code>`code`</code>, <code>&gt; quotes</code>, <code>- [ ]</code>{" "}
+          checklists) with <code>Cmd/Ctrl+B/I/E</code> while editing. Drag right, bottom, or corner
+          edges to resize—double-click the bottom edge to reset auto-height.
         </p>
 
         {activeBoard && boards ? (

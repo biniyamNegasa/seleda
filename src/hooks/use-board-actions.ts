@@ -6,16 +6,27 @@ import type { InkToolMode } from "../components/hud-bar";
 import { wereqetAudio } from "../lib/wereqet/audio";
 import { getNoteHeight } from "../lib/wereqet/board-geometry";
 import type { BoardSnapshot } from "../lib/wereqet/history";
+import { applyMarkdownFormat, type MarkdownFormatAction } from "../lib/wereqet/markdown";
 import { noteHasPeleDiagram, preloadPele } from "../lib/wereqet/pele";
 import { findCollisionFreeOrigin, type PaperPhysicsEngine, type RectBox } from "../lib/wereqet/physics";
-import { encodeBoardToShareUrl, exportBoardJson, exportBoardMarkdown } from "../lib/wereqet/storage";
+import {
+  encodeBoardToShareUrl,
+  exportBoardJson,
+  exportBoardMarkdown,
+  exportWorkspaceBackupJson,
+  ingestImageFile,
+} from "../lib/wereqet/storage";
 import { instantiateTemplate, type TemplateId } from "../lib/wereqet/templates";
 import { toggleThemeScheme, type ResolvedTheme } from "../lib/wereqet/theme";
+import { computeTidyLayout, type TidyMode } from "../lib/wereqet/tidy";
 import {
   createId,
   DIAGRAM_DEFAULT_WIDTH,
+  IMAGE_NOTE_DEFAULT_WIDTH,
   normalizeZOrders,
+  NOTE_MAX_HEIGHT,
   NOTE_MAX_WIDTH,
+  NOTE_MIN_HEIGHT,
   NOTE_MIN_WIDTH,
   NOTE_TEXT_MAX_LENGTH,
   randomOrganicAngle,
@@ -24,11 +35,14 @@ import {
   type Connector,
   type Note,
   type PaperTone,
+  type WorkspaceStore,
 } from "../lib/wereqet/types";
 import { checkStarterLine } from "./use-workspace";
 
 export interface BoardActionsDeps {
+  storeRef: React.RefObject<WorkspaceStore>;
   activeBoardRef: React.RefObject<Board>;
+  isPreviewModeRef: React.RefObject<boolean>;
   engineRef: React.RefObject<PaperPhysicsEngine | null>;
   cameraRef: React.RefObject<Camera>;
   measuredHeightsRef: React.RefObject<Map<string, number>>;
@@ -37,6 +51,7 @@ export interface BoardActionsDeps {
   pendingConnectFromIdRef: React.RefObject<string | null>;
   themeRef: React.RefObject<ResolvedTheme>;
   updateActiveBoard: (updater: (board: Board) => Board) => void;
+  onSelectBoard: (boardId: string) => void;
   pushUndoSnapshot: (overrideBoard?: Board) => void;
   stepHistory: (direction: "undo" | "redo") => BoardSnapshot | null;
   getLiveActiveBoard: () => Board;
@@ -225,6 +240,98 @@ export function useBoardActions(deps: BoardActionsDeps) {
       }
     };
 
+    const handleCreateImageNote = async (file: File | Blob, worldX?: number, worldY?: number) => {
+      if (d().isPreviewModeRef.current) return;
+      const image = await ingestImageFile(file);
+      if (!image) {
+        toast("Unsupported image — paste or drop a PNG, JPEG, WebP, or GIF (max 12 MB)");
+        return;
+      }
+
+      wereqetAudio.unlock();
+      d().pushUndoSnapshot();
+
+      const cam = d().cameraRef.current;
+      const width = IMAGE_NOTE_DEFAULT_WIDTH;
+      const estHeight = Math.min(380, Math.round((width - 42) * (image.height / Math.max(1, image.width))) + 54);
+      const targetCenterX = worldX ?? -cam.x / cam.zoom;
+      const targetCenterY = worldY ?? -cam.y / cam.zoom;
+      const origin = findCollisionFreeOrigin(
+        width,
+        estHeight,
+        targetCenterX,
+        targetCenterY,
+        d().getExistingNoteRects(),
+      );
+      const id = createId("n");
+      const newNote: Note = {
+        id,
+        text: "",
+        x: Math.round(origin.x),
+        y: Math.round(origin.y),
+        width,
+        angle: randomOrganicAngle(),
+        tone: lastToneRef.current,
+        pinned: false,
+        clusterId: null,
+        zOrder: 1,
+        createdAt: Date.now(),
+        image,
+      };
+
+      d().updateActiveBoard((board) => {
+        const normalized = normalizeZOrders(board.notes);
+        return {
+          ...board,
+          notes: [...normalized, { ...newNote, zOrder: normalized.length + 1 }],
+        };
+      });
+
+      d().ensureNotesVisible([newNote]);
+      d().setSelectedNoteIds(new Set([id]));
+      d().setEditingNoteId(null);
+      d().focusNoteDom(id);
+      window.requestAnimationFrame(() => {
+        d().engineRef.current?.tossInNote(id);
+        d().wakeLoop();
+      });
+      wereqetAudio.playSnap(0.7);
+      d().announce("Added image paper note");
+      toast("Added image note");
+    };
+
+    const tidyNoteIds = (targetIds: ReadonlySet<string>, mode: TidyMode, label: string) => {
+      if (d().isPreviewModeRef.current) return;
+      const board = d().activeBoardRef.current;
+      const liveEngine = d().engineRef.current;
+      const targets = board.notes
+        .filter((n) => targetIds.has(n.id))
+        .map((n) => {
+          const b = liveEngine?.bodies.get(n.id);
+          return b ? { ...n, x: b.x, y: b.y, width: b.w } : n;
+        });
+      if (targets.length < 2) return;
+
+      const placements = computeTidyLayout(targets, d().measuredHeightsRef.current, mode);
+      if (placements.length === 0) return;
+
+      wereqetAudio.unlock();
+      d().pushUndoSnapshot();
+      const byId = new Map(placements.map((p) => [p.id, p]));
+      d().updateActiveBoard((b) => ({
+        ...b,
+        notes: b.notes.map((n) => {
+          const p = byId.get(n.id);
+          return p ? { ...n, x: p.x, y: p.y, angle: p.angle } : n;
+        }),
+      }));
+      d().engineRef.current?.glideNotesTo(placements);
+      d().wakeLoop();
+      wereqetAudio.playSnap(0.75);
+      d().announce(`Tidied ${targets.length} notes`);
+      toastWithUndo(label, board.id);
+    };
+
     const handleStartEdit = (noteId: string) => {
       editSessionSnapshotPushedRef.current = null;
       d().setSelectedNoteIds(new Set([noteId]));
@@ -316,6 +423,26 @@ export function useBoardActions(deps: BoardActionsDeps) {
     return {
       createNoteAt,
       handleSplitNoteIntoSheets,
+      handleCreateImageNote,
+      handleBatchTidy: (mode: TidyMode) => {
+        const ids = d().selectedIdsRef.current;
+        if (ids.size < 2) return;
+        const label =
+          mode === "row"
+            ? `Aligned ${ids.size} notes in a row`
+            : mode === "column"
+              ? `Aligned ${ids.size} notes in a column`
+              : `Tidied ${ids.size} notes into a grid`;
+        tidyNoteIds(ids, mode, label);
+      },
+      handleTidyCluster: (clusterId: string) => {
+        const ids = new Set(
+          d().activeBoardRef.current.notes
+            .filter((n) => n.clusterId === clusterId)
+            .map((n) => n.id),
+        );
+        tidyNoteIds(ids, "grid", `Tidied ${ids.size} cluster notes`);
+      },
       handleAddNoteAtCenter: () => {
         const cam = d().cameraRef.current;
         const origin = findCollisionFreeOrigin(
@@ -489,6 +616,67 @@ export function useBoardActions(deps: BoardActionsDeps) {
         mapNotes((n) => (n.id === noteId ? { ...n, width: nextWidth } : n));
         d().announce(`Resized note width to ${nextWidth} pixels`);
       },
+      handleKeyboardResizeHeight: (noteId: string, deltaPx: number) => {
+        const note = d().activeBoardRef.current.notes.find((n) => n.id === noteId);
+        if (!note) return;
+        const body = d().engineRef.current?.bodies.get(noteId);
+        const curH = Math.round(
+          note.height ?? body?.h ?? getNoteHeight(noteId, d().measuredHeightsRef.current),
+        );
+        const nextHeight = Math.round(
+          Math.max(NOTE_MIN_HEIGHT, Math.min(NOTE_MAX_HEIGHT, curH + deltaPx)),
+        );
+        if (nextHeight === note.height) return;
+        d().pushUndoSnapshot();
+        if (body) body.h = nextHeight;
+        d().measuredHeightsRef.current.set(noteId, nextHeight);
+        mapNotes((n) => (n.id === noteId ? { ...n, height: nextHeight } : n));
+        d().renderFrameToDom(false);
+        d().announce(`Resized note height to ${nextHeight} pixels`);
+      },
+      handleResetNoteHeight: (noteId: string) => {
+        const note = d().activeBoardRef.current.notes.find((n) => n.id === noteId);
+        if (!note || note.height === undefined) return;
+        d().pushUndoSnapshot();
+        mapNotes((n) => {
+          if (n.id !== noteId) return n;
+          const { height: _removed, ...rest } = n;
+          return rest;
+        });
+        d().renderFrameToDom(false);
+        d().announce("Reset note height to auto-fit");
+        toast("Reset note height to auto-fit");
+      },
+      handleFormatNote: (noteId: string, action: MarkdownFormatAction) => {
+        const note = d().activeBoardRef.current.notes.find((n) => n.id === noteId);
+        if (!note) return;
+        const activeEl =
+          typeof document !== "undefined" ? document.activeElement : null;
+        const ta =
+          activeEl instanceof HTMLTextAreaElement &&
+          activeEl.closest(`[data-note-id="${noteId}"]`)
+            ? activeEl
+            : null;
+        const start = ta ? ta.selectionStart : note.text.length;
+        const end = ta ? ta.selectionEnd : note.text.length;
+        const formatted = applyMarkdownFormat(note.text, start, end, action);
+        handleChangeText(noteId, formatted.value);
+        if (d().editingNoteIdRef.current !== noteId) {
+          handleStartEdit(noteId);
+        }
+        window.requestAnimationFrame(() => {
+          const targetTa =
+            ta ??
+            (document.querySelector(
+              `[data-note-id="${noteId}"] textarea.wereqet-note-textarea`,
+            ) as HTMLTextAreaElement | null);
+          if (targetTa) {
+            targetTa.focus();
+            targetTa.selectionStart = formatted.selectionStart;
+            targetTa.selectionEnd = formatted.selectionEnd;
+          }
+        });
+      },
       createConnectorBetween,
       handleKeyboardConnect: (noteId: string) => {
         const fromId = d().pendingConnectFromIdRef.current;
@@ -618,22 +806,35 @@ export function useBoardActions(deps: BoardActionsDeps) {
         d().setMuted(nextMuted);
         toast(nextMuted ? "Sound muted" : "Paper & magnet sound on");
       },
-      handleJumpToNote: (noteId: string) => {
-        const note = d().activeBoardRef.current.notes.find((n) => n.id === noteId);
-        if (!note) return;
-        const body = d().engineRef.current?.bodies.get(noteId);
-        const nx = body ? body.x : note.x;
-        const ny = body ? body.y : note.y;
-        const nh = body ? body.h : getNoteHeight(noteId, d().measuredHeightsRef.current);
-        const nextZoom = Math.max(0.9, Math.min(1.25, d().cameraRef.current.zoom));
-        d().setCamera({
-          x: -(nx + note.width * 0.5) * nextZoom,
-          y: -(ny + nh * 0.5) * nextZoom,
-          zoom: nextZoom,
-        });
-        d().setSelectedNoteIds(new Set([noteId]));
-        d().setEditingNoteId(null);
-        d().focusNoteDom(noteId);
+      handleJumpToNote: (noteId: string, boardId?: string) => {
+        const focusTargetOnActiveBoard = (targetBoard: Board) => {
+          const note = targetBoard.notes.find((n) => n.id === noteId);
+          if (!note) return;
+          const body = d().engineRef.current?.bodies.get(noteId);
+          const nx = body ? body.x : note.x;
+          const ny = body ? body.y : note.y;
+          const nh = body ? body.h : getNoteHeight(noteId, d().measuredHeightsRef.current);
+          const nextZoom = Math.max(0.9, Math.min(1.25, d().cameraRef.current.zoom));
+          d().setCamera({
+            x: -(nx + note.width * 0.5) * nextZoom,
+            y: -(ny + nh * 0.5) * nextZoom,
+            zoom: nextZoom,
+          });
+          d().setSelectedNoteIds(new Set([noteId]));
+          d().setEditingNoteId(null);
+          d().focusNoteDom(noteId);
+        };
+
+        if (boardId && boardId !== d().activeBoardRef.current.id) {
+          const targetBoard = d().storeRef.current.boards.find((b) => b.id === boardId);
+          if (!targetBoard) return;
+          d().onSelectBoard(boardId);
+          window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => focusTargetOnActiveBoard(targetBoard));
+          });
+          return;
+        }
+        focusTargetOnActiveBoard(d().activeBoardRef.current);
       },
       handleShareLink: async () => {
         try {
@@ -674,9 +875,18 @@ export function useBoardActions(deps: BoardActionsDeps) {
         exportBoardMarkdown(d().getLiveActiveBoard());
         toast("Exported board Markdown");
       },
-      handleExportJson: () => {
-        exportBoardJson(d().getLiveActiveBoard());
+      handleExportJson: async () => {
+        await exportBoardJson(d().getLiveActiveBoard());
         toast("Exported board JSON");
+      },
+      handleExportWorkspaceBackup: async () => {
+        const current = d().storeRef.current;
+        const live = d().getLiveActiveBoard();
+        const merged: WorkspaceStore = d().isPreviewModeRef.current
+          ? current
+          : { ...current, boards: current.boards.map((b) => (b.id === live.id ? live : b)) };
+        await exportWorkspaceBackupJson(merged);
+        toast(`Exported backup of all ${merged.boards.length} boards`);
       },
     };
   }, []);

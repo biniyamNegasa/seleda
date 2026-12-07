@@ -9,21 +9,40 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
-import { PAPER_TONE_MAP, type Board, type Note } from "../lib/wereqet/types";
+import {
+  parseSearchQuery,
+  searchAcrossBoards,
+  toggleQueryToken,
+  type SearchNoteMatch,
+} from "../lib/wereqet/search";
+import type { Board } from "../lib/wereqet/types";
 import { Icon } from "./icons";
 
 interface SearchDialogProps {
   open: boolean;
   board: Board;
+  boards?: Board[];
+  spotlightQuery?: string;
   onOpenChange: (open: boolean) => void;
-  onJumpToNote: (noteId: string) => void;
+  onJumpToNote: (noteId: string, boardId?: string) => void;
+  onApplySpotlight?: (query: string) => void;
 }
+
+const QUICK_FILTERS = [
+  { token: "is:todo", label: "To-do" },
+  { token: "is:diagram", label: "Diagrams" },
+  { token: "is:pinned", label: "Pinned" },
+  { token: "is:image", label: "Images" },
+] as const;
 
 export function SearchDialog({
   open,
   board,
+  boards,
+  spotlightQuery = "",
   onOpenChange,
   onJumpToNote,
+  onApplySpotlight,
 }: SearchDialogProps) {
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
@@ -31,29 +50,25 @@ export function SearchDialog({
   const optionRefs = React.useRef<Map<number, HTMLButtonElement>>(new Map());
   const listboxId = React.useId();
 
+  const allBoards = React.useMemo(() => (boards && boards.length > 0 ? boards : [board]), [board, boards]);
+
   React.useEffect(() => {
     if (!open) return;
-    setQuery("");
+    setQuery(spotlightQuery);
     setActiveIndex(0);
     const raf = window.requestAnimationFrame(() => inputRef.current?.focus());
     return () => window.cancelAnimationFrame(raf);
-  }, [open]);
+  }, [open, spotlightQuery]);
 
-  const matches = React.useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = board.notes.map((note) => ({
-      note,
-      clusterLabel: note.clusterId ? (board.clusters[note.clusterId]?.label?.trim() ?? "") : "",
-      toneLabel: PAPER_TONE_MAP[note.tone]?.label ?? note.tone,
-    }));
-    if (!q) return list;
-    return list.filter(
-      ({ note, clusterLabel, toneLabel }) =>
-        note.text.toLowerCase().includes(q) ||
-        clusterLabel.toLowerCase().includes(q) ||
-        toneLabel.toLowerCase().includes(q),
-    );
-  }, [board.clusters, board.notes, query]);
+  const parsed = React.useMemo(() => parseSearchQuery(query), [query]);
+  const matches = React.useMemo(
+    () => searchAcrossBoards(allBoards, board.id, query),
+    [allBoards, board.id, query],
+  );
+  const currentBoardMatchCount = React.useMemo(
+    () => matches.filter((m) => m.isCurrentBoard).length,
+    [matches],
+  );
 
   React.useEffect(() => {
     setActiveIndex(0);
@@ -63,13 +78,22 @@ export function SearchDialog({
     if (open) optionRefs.current.get(activeIndex)?.scrollIntoView({ block: "nearest" });
   }, [activeIndex, open]);
 
-  const selectNote = (note: Note) => {
-    onJumpToNote(note.id);
+  const selectMatch = (match: SearchNoteMatch) => {
+    onJumpToNote(match.note.id, match.boardId);
     onOpenChange(false);
   };
 
   const activeOptionId =
-    matches[activeIndex] ? `${listboxId}-opt-${matches[activeIndex].note.id}` : undefined;
+    matches[activeIndex]
+      ? `${listboxId}-opt-${matches[activeIndex].boardId}-${matches[activeIndex].note.id}`
+      : undefined;
+
+  const isTokenActive = (token: string) =>
+    query
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .includes(token.toLowerCase());
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -77,14 +101,16 @@ export function SearchDialog({
       <DialogContent className="wereqet-dialog">
         <div className="wereqet-dialog-header">
           <div>
-            <DialogTitle className="wereqet-dialog-title">Jump to Note</DialogTitle>
+            <DialogTitle className="wereqet-dialog-title">Search &amp; Spotlight</DialogTitle>
             <DialogDescription className="wereqet-dialog-desc">
-              Filter notes by text, cluster label, or paper tone.
+              {allBoards.length > 1
+                ? `Search across all ${allBoards.length} local boards by text, cluster, tone, or filter.`
+                : "Filter notes by text, cluster label, paper tone, or type."}
             </DialogDescription>
           </div>
           <DialogClose
             className="wereqet-hud-btn wereqet-hud-btn-icon"
-            aria-label="Close jump to note dialog"
+            aria-label="Close search dialog"
           >
             <Icon name="close" size={16} />
           </DialogClose>
@@ -100,8 +126,8 @@ export function SearchDialog({
           aria-activedescendant={activeOptionId}
           className="wereqet-search-input"
           value={query}
-          aria-label="Search notes on this desk"
-          placeholder="Search notes, clusters, or tones (e.g. slate, checklist)…"
+          aria-label="Search notes across boards"
+          placeholder="Search notes, tone:sage, is:todo, is:diagram…"
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") {
@@ -112,21 +138,42 @@ export function SearchDialog({
               setActiveIndex((i) => Math.max(0, i - 1));
             } else if (e.key === "Enter" && matches[activeIndex]) {
               e.preventDefault();
-              selectNote(matches[activeIndex].note);
+              selectMatch(matches[activeIndex]);
             }
           }}
         />
+
+        <div className="wereqet-filter-chips" role="group" aria-label="Quick search filters">
+          {QUICK_FILTERS.map((f) => {
+            const active = isTokenActive(f.token);
+            return (
+              <button
+                key={f.token}
+                type="button"
+                className="wereqet-filter-chip"
+                aria-pressed={active}
+                onClick={() => {
+                  setQuery((prev) => toggleQueryToken(prev, f.token));
+                  inputRef.current?.focus();
+                }}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
 
         <div id={listboxId} className="wereqet-search-list" role="listbox" aria-label="Matching notes">
           {matches.length === 0 ? (
             <div className="wereqet-search-empty">No notes match “{query}”.</div>
           ) : (
-            matches.map(({ note, clusterLabel }, index) => {
-              const firstLine = note.text.split("\n")[0]?.trim() || "Empty note";
+            matches.map((match, index) => {
+              const { note, clusterLabel, boardName, isCurrentBoard } = match;
+              const firstLine = note.text.split("\n")[0]?.trim() || note.image?.alt || "Empty note";
               return (
                 <button
-                  key={note.id}
-                  id={`${listboxId}-opt-${note.id}`}
+                  key={`${match.boardId}-${note.id}`}
+                  id={`${listboxId}-opt-${match.boardId}-${note.id}`}
                   ref={(el) => {
                     if (el) optionRefs.current.set(index, el);
                     else optionRefs.current.delete(index);
@@ -138,7 +185,7 @@ export function SearchDialog({
                   className="wereqet-search-item"
                   data-active={index === activeIndex ? "true" : "false"}
                   onMouseEnter={() => setActiveIndex(index)}
-                  onClick={() => selectNote(note)}
+                  onClick={() => selectMatch(match)}
                 >
                   <span
                     className="wereqet-swatch-dot wereqet-shrink-0"
@@ -149,11 +196,51 @@ export function SearchDialog({
                   {clusterLabel ? (
                     <span className="wereqet-mono-tag wereqet-shrink-0">{clusterLabel}</span>
                   ) : null}
+                  {!isCurrentBoard ? (
+                    <span className="wereqet-board-badge wereqet-shrink-0">{boardName}</span>
+                  ) : null}
                 </button>
               );
             })
           )}
         </div>
+
+        {onApplySpotlight && (!parsed.isEmpty || spotlightQuery) ? (
+          <div className="wereqet-dialog-footer">
+            <span className="wereqet-dialog-meta">
+              {parsed.isEmpty
+                ? "Spotlight active on desk"
+                : `${currentBoardMatchCount} on this board · ${matches.length} total`}
+            </span>
+            <div className="wereqet-flex-gap">
+              {spotlightQuery ? (
+                <button
+                  type="button"
+                  className="wereqet-hud-btn wereqet-hud-btn-xs wereqet-empty-secondary"
+                  onClick={() => {
+                    onApplySpotlight("");
+                    setQuery("");
+                    onOpenChange(false);
+                  }}
+                >
+                  Clear spotlight
+                </button>
+              ) : null}
+              {!parsed.isEmpty ? (
+                <button
+                  type="button"
+                  className="wereqet-hud-btn wereqet-hud-btn-xs wereqet-hud-btn-accent"
+                  onClick={() => {
+                    onApplySpotlight(parsed.raw);
+                    onOpenChange(false);
+                  }}
+                >
+                  Spotlight on desk ({currentBoardMatchCount})
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

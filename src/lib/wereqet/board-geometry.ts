@@ -110,8 +110,18 @@ export function computeBoardView(
     const toNote = notesById.get(toId);
     if (!fromNote || !toNote) continue;
     const geom = computeConnectorGeometry(
-      { x: fromNote.x, y: fromNote.y, w: fromNote.width, h: getNoteHeight(fromNote.id, measuredHeights) },
-      { x: toNote.x, y: toNote.y, w: toNote.width, h: getNoteHeight(toNote.id, measuredHeights) },
+      {
+        x: fromNote.x,
+        y: fromNote.y,
+        w: fromNote.width,
+        h: fromNote.height ?? getNoteHeight(fromNote.id, measuredHeights),
+      },
+      {
+        x: toNote.x,
+        y: toNote.y,
+        w: toNote.width,
+        h: toNote.height ?? getNoteHeight(toNote.id, measuredHeights),
+      },
     );
     visibleConnectors.push({ connector: conn, midX: geom.midX, midY: geom.midY });
   }
@@ -161,7 +171,7 @@ export function computeContentBounds(
     const x = pos?.x ?? n.x;
     const y = pos?.y ?? n.y;
     const w = pos?.w ?? n.width;
-    const h = pos?.h ?? getNoteHeight(n.id, options?.measuredHeights, defaultH);
+    const h = pos?.h ?? n.height ?? getNoteHeight(n.id, options?.measuredHeights, defaultH);
     if (x < minX) minX = x;
     if (y - topPad < minY) minY = y - topPad;
     if (x + w > maxX) maxX = x + w;

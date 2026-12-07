@@ -8,7 +8,9 @@ import { getNoteHeight, simplifyStrokePoints } from "../lib/wereqet/board-geomet
 import type { PaperPhysicsEngine } from "../lib/wereqet/physics";
 import {
   createId,
+  NOTE_MAX_HEIGHT,
   NOTE_MAX_WIDTH,
+  NOTE_MIN_HEIGHT,
   NOTE_MIN_WIDTH,
   type Board,
   type Camera,
@@ -16,6 +18,8 @@ import {
   type InkStroke,
 } from "../lib/wereqet/types";
 import { MAX_ZOOM, MIN_ZOOM } from "./use-camera";
+
+export type ResizeAxis = "width" | "height" | "corner";
 
 export interface MarqueeRect {
   left: number;
@@ -30,7 +34,16 @@ type PointerState =
   | { kind: "note-dragging"; pointerId: number; noteId: string }
   | { kind: "pan"; pointerId: number; startClientX: number; startClientY: number; startCamX: number; startCamY: number }
   | { kind: "marquee"; pointerId: number; startClientX: number; startClientY: number; additive: boolean }
-  | { kind: "resize"; pointerId: number; noteId: string; startClientX: number; startWidth: number }
+  | {
+      kind: "resize";
+      pointerId: number;
+      noteId: string;
+      axis: ResizeAxis;
+      startClientX: number;
+      startClientY: number;
+      startWidth: number;
+      startHeight: number;
+    }
   | { kind: "connect"; pointerId: number; fromId: string }
   | { kind: "ink-draw"; pointerId: number }
   | { kind: "ink-erase"; pointerId: number; pushedUndo: boolean };
@@ -95,18 +108,29 @@ export function usePointerTools(deps: PointerToolsDeps) {
     };
 
     return {
-      handleStartResize: (noteId: string, e: React.PointerEvent<HTMLElement>) => {
+      handleStartResize: (
+        noteId: string,
+        e: React.PointerEvent<HTMLElement>,
+        axis: ResizeAxis = "width",
+      ) => {
         if (e.button !== 0) return;
         const note = d().activeBoardRef.current.notes.find((n) => n.id === noteId);
         if (!note) return;
+        const body = d().engineRef.current?.bodies.get(noteId);
+        const startHeight = Math.round(
+          note.height ?? body?.h ?? getNoteHeight(noteId, d().measuredHeightsRef.current),
+        );
         d().pushUndoSnapshot();
         d().setSelectedNoteIds(new Set([noteId]));
         pointerStateRef.current = {
           kind: "resize",
           pointerId: e.pointerId,
           noteId,
+          axis,
           startClientX: e.clientX,
+          startClientY: e.clientY,
           startWidth: note.width,
+          startHeight,
         };
         d().deskRef.current?.setPointerCapture(e.pointerId);
       },
@@ -287,19 +311,49 @@ export function usePointerTools(deps: PointerToolsDeps) {
             d().setCamera({ x: state.startCamX + dx, y: state.startCamY + dy, zoom: d().cameraRef.current.zoom });
           }
         } else if (state.kind === "resize") {
-          const nextWidth = Math.round(
-            Math.max(
-              NOTE_MIN_WIDTH,
-              Math.min(NOTE_MAX_WIDTH, state.startWidth + (e.clientX - state.startClientX) / d().cameraRef.current.zoom),
-            ),
-          );
+          const zoom = d().cameraRef.current.zoom;
+          const wantsW = state.axis === "width" || state.axis === "corner";
+          const wantsH = state.axis === "height" || state.axis === "corner";
+          const nextWidth = wantsW
+            ? Math.round(
+                Math.max(
+                  NOTE_MIN_WIDTH,
+                  Math.min(NOTE_MAX_WIDTH, state.startWidth + (e.clientX - state.startClientX) / zoom),
+                ),
+              )
+            : undefined;
+          const nextHeight = wantsH
+            ? Math.round(
+                Math.max(
+                  NOTE_MIN_HEIGHT,
+                  Math.min(NOTE_MAX_HEIGHT, state.startHeight + (e.clientY - state.startClientY) / zoom),
+                ),
+              )
+            : undefined;
+
           const body = d().engineRef.current?.bodies.get(state.noteId);
-          if (body) body.w = nextWidth;
+          if (body) {
+            if (nextWidth !== undefined) body.w = nextWidth;
+            if (nextHeight !== undefined) body.h = nextHeight;
+          }
+          if (nextHeight !== undefined) {
+            d().measuredHeightsRef.current.set(state.noteId, nextHeight);
+          }
+
           d().updateActiveBoard((b) => {
             let changed = false;
-            const nextNotes = b.notes.map((n) =>
-              n.id === state.noteId && n.width !== nextWidth ? ((changed = true), { ...n, width: nextWidth }) : n,
-            );
+            const nextNotes = b.notes.map((n) => {
+              if (n.id !== state.noteId) return n;
+              const wChanged = nextWidth !== undefined && n.width !== nextWidth;
+              const hChanged = nextHeight !== undefined && n.height !== nextHeight;
+              if (!wChanged && !hChanged) return n;
+              changed = true;
+              return {
+                ...n,
+                ...(wChanged ? { width: nextWidth } : {}),
+                ...(hChanged ? { height: nextHeight } : {}),
+              };
+            });
             return changed ? { ...b, notes: nextNotes } : b;
           });
           d().renderFrameToDom(false);

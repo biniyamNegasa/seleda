@@ -2,10 +2,20 @@ import type { Board, WorkspaceStore } from "../types.ts";
 import { sanitizeBoard } from "./sanitize.ts";
 
 export const IDB_DB_NAME = "wereqet-db";
-export const IDB_DB_VERSION = 1;
+export const IDB_DB_VERSION = 2;
 const STORE_META = "meta";
 const STORE_BOARDS = "boards";
+const STORE_ASSETS = "assets";
 const META_KEY = "workspace";
+
+export interface AssetRecord {
+  id: string;
+  blob: Blob;
+  mimeType: string;
+  width: number;
+  height: number;
+  createdAt: number;
+}
 
 export interface WorkspaceMetaRecord {
   version: 1;
@@ -62,6 +72,9 @@ export function openWorkspaceDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_BOARDS)) {
         const boards = db.createObjectStore(STORE_BOARDS, { keyPath: "id" });
         boards.createIndex("updatedAt", "updatedAt", { unique: false });
+      }
+      if (!db.objectStoreNames.contains(STORE_ASSETS)) {
+        db.createObjectStore(STORE_ASSETS, { keyPath: "id" });
       }
     };
 
@@ -217,5 +230,49 @@ export async function writeWorkspaceToIdb(
     return { ok: true, quotaExceeded: false };
   } catch (err) {
     return { ok: false, quotaExceeded: isQuotaError(err) };
+  }
+}
+
+export async function putAssetInIdb(record: AssetRecord): Promise<IdbWriteResult> {
+  if (!isIndexedDbAvailable()) {
+    return { ok: false, quotaExceeded: false, unavailable: true };
+  }
+  try {
+    const db = await openWorkspaceDb();
+    const tx = db.transaction([STORE_ASSETS], "readwrite");
+    tx.objectStore(STORE_ASSETS).put(record);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Failed to store image asset"));
+      tx.onabort = () => reject(tx.error ?? new Error("Image asset transaction aborted"));
+    });
+    return { ok: true, quotaExceeded: false };
+  } catch (err) {
+    return { ok: false, quotaExceeded: isQuotaError(err) };
+  }
+}
+
+export async function getAssetFromIdb(assetId: string): Promise<AssetRecord | null> {
+  if (!isIndexedDbAvailable()) return null;
+  try {
+    const db = await openWorkspaceDb();
+    const tx = db.transaction([STORE_ASSETS], "readonly");
+    const rec = await reqToPromise(
+      tx.objectStore(STORE_ASSETS).get(assetId) as IDBRequest<AssetRecord | undefined>,
+    );
+    return rec ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteAssetFromIdb(assetId: string): Promise<void> {
+  if (!isIndexedDbAvailable()) return;
+  try {
+    const db = await openWorkspaceDb();
+    const tx = db.transaction([STORE_ASSETS], "readwrite");
+    tx.objectStore(STORE_ASSETS).delete(assetId);
+  } catch {
+    // Ignore cleanup errors
   }
 }

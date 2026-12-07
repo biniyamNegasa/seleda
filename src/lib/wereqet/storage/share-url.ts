@@ -4,7 +4,9 @@ import {
   CONNECTOR_LABEL_MAX_LENGTH,
   createId,
   NOTE_DEFAULT_WIDTH,
+  NOTE_MAX_HEIGHT,
   NOTE_MAX_WIDTH,
+  NOTE_MIN_HEIGHT,
   NOTE_MIN_WIDTH,
   type Board,
   type ClusterMeta,
@@ -41,7 +43,9 @@ interface CompactPayloadV2 {
   n: string;
   c: Record<string, string>;
   cc?: string[];
-  notes: Array<[string, number, number, number, number, PaperTone, 0 | 1, string | null]>;
+  notes: Array<
+    [string, number, number, number, number, PaperTone, 0 | 1, string | null, number?]
+  >;
   e?: Array<[number, number, string?, ("ink" | "accent")?]>;
   s?: Array<[InkColor, number, number[]]>;
 }
@@ -164,16 +168,30 @@ export async function encodeBoardToShareUrl(
     n: board.name.slice(0, BOARD_NAME_MAX_LENGTH),
     c: clusters,
     ...(collapsedClusters.length > 0 ? { cc: collapsedClusters } : {}),
-    notes: orderedNotes.map((note) => [
-      note.text,
-      Math.round(note.x),
-      Math.round(note.y),
-      Math.round(note.width),
-      Number(note.angle.toFixed(2)),
-      note.tone,
-      note.pinned ? 1 : 0,
-      note.clusterId,
-    ]),
+    notes: orderedNotes.map((note) =>
+      typeof note.height === "number"
+        ? [
+            note.text,
+            Math.round(note.x),
+            Math.round(note.y),
+            Math.round(note.width),
+            Number(note.angle.toFixed(2)),
+            note.tone,
+            note.pinned ? 1 : 0,
+            note.clusterId,
+            Math.round(note.height),
+          ]
+        : [
+            note.text,
+            Math.round(note.x),
+            Math.round(note.y),
+            Math.round(note.width),
+            Number(note.angle.toFixed(2)),
+            note.tone,
+            note.pinned ? 1 : 0,
+            note.clusterId,
+          ],
+    ),
     ...(compactConnectors.length > 0 ? { e: compactConnectors } : {}),
     ...(compactStrokes.length > 0 ? { s: compactStrokes } : {}),
   };
@@ -242,6 +260,9 @@ export async function decodeBoardFromHash(hash: string): Promise<Board | null> {
           typeof tuple[3] === "number"
             ? Math.max(NOTE_MIN_WIDTH, Math.min(NOTE_MAX_WIDTH, Math.round(tuple[3])))
             : NOTE_DEFAULT_WIDTH,
+        ...(typeof tuple[8] === "number" && Number.isFinite(tuple[8])
+          ? { height: Math.max(NOTE_MIN_HEIGHT, Math.min(NOTE_MAX_HEIGHT, Math.round(tuple[8]))) }
+          : {}),
         angle: typeof tuple[4] === "number" ? tuple[4] : 0,
         tone: isValidTone(tuple[5]) ? tuple[5] : "parchment",
         pinned: tuple[6] === 1,

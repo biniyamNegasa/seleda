@@ -9,11 +9,13 @@ interface ClusterLabelProps {
   label: string;
   noteCount: number;
   collapsed: boolean;
+  readOnly?: boolean;
   x: number;
   y: number;
   registerElement: (clusterId: string, el: HTMLElement | null) => void;
   onChangeLabel: (clusterId: string, nextLabel: string) => void;
   onToggleCollapse: (clusterId: string) => void;
+  onTidyCluster?: (clusterId: string) => void;
 }
 
 export const ClusterLabel = React.memo(function ClusterLabel({
@@ -21,11 +23,13 @@ export const ClusterLabel = React.memo(function ClusterLabel({
   label,
   noteCount,
   collapsed,
+  readOnly = false,
   x,
   y,
   registerElement,
   onChangeLabel,
   onToggleCollapse,
+  onTidyCluster,
 }: ClusterLabelProps) {
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(label);
@@ -82,7 +86,19 @@ export const ClusterLabel = React.memo(function ClusterLabel({
           />
         </button>
 
-        {editing ? (
+        {!collapsed && !readOnly && onTidyCluster ? (
+          <button
+            type="button"
+            className="wereqet-cluster-fold-btn"
+            aria-label={`Tidy ${label || "cluster"} notes into a clean grid`}
+            title="Tidy cluster into a neat grid"
+            onClick={() => onTidyCluster(clusterId)}
+          >
+            <Icon name="tidy" size={11} strokeWidth={2.1} />
+          </button>
+        ) : null}
+
+        {editing && !readOnly ? (
           <input
             ref={inputRef}
             type="text"
@@ -111,7 +127,9 @@ export const ClusterLabel = React.memo(function ClusterLabel({
             type="button"
             className="wereqet-cluster-pill"
             data-empty={!label ? "true" : "false"}
-            onClick={() => setEditing(true)}
+            onClick={() => {
+              if (!readOnly) setEditing(true);
+            }}
           >
             <span>{label || "+ Label cluster"}</span>
             <span className="wereqet-mono-tag">{noteCount}</span>

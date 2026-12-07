@@ -20,6 +20,7 @@ interface HudBarProps {
   inkMode: InkToolMode;
   inkColor: InkColor;
   strokeCount: number;
+  readOnly?: boolean;
   onSelectBoard: (boardId: string) => void;
   onCreateBoard: () => void;
   onDuplicateBoard: () => void;
@@ -41,6 +42,7 @@ interface HudBarProps {
   onExportPng: () => void;
   onExportMarkdown: () => void;
   onExportJson: () => void;
+  onExportWorkspaceBackup: () => void;
   onImportJsonFile: (file: File) => void;
   onOpenSearch: () => void;
   onOpenShortcuts: () => void;
@@ -76,6 +78,7 @@ export function HudBar({
   inkMode,
   inkColor,
   strokeCount,
+  readOnly = false,
   onSelectBoard,
   onCreateBoard,
   onDuplicateBoard,
@@ -97,6 +100,7 @@ export function HudBar({
   onExportPng,
   onExportMarkdown,
   onExportJson,
+  onExportWorkspaceBackup,
   onImportJsonFile,
   onOpenSearch,
   onOpenShortcuts,
@@ -126,6 +130,7 @@ export function HudBar({
             onRenameBoard={onRenameBoard}
             onDeleteBoard={onDeleteBoard}
             onResetStarter={onResetStarter}
+            onRequestImport={() => fileInputRef.current?.click()}
           />
         </div>
 
@@ -179,12 +184,11 @@ export function HudBar({
               <MenuSeparator className="wereqet-menu-sep" />
               <MenuItem className="wereqet-menu-item" onSelect={onExportJson}>
                 <span>Export board JSON</span>
+                <span className="wereqet-mono-tag">.json</span>
               </MenuItem>
-              <MenuItem
-                className="wereqet-menu-item"
-                onSelect={() => fileInputRef.current?.click()}
-              >
-                <span>Import board JSON…</span>
+              <MenuItem className="wereqet-menu-item" onSelect={onExportWorkspaceBackup}>
+                <span>Backup all boards</span>
+                <span className="wereqet-mono-tag">{boards.length}</span>
               </MenuItem>
             </MenuContent>
           </Menu>
@@ -288,65 +292,69 @@ export function HudBar({
         ) : null}
 
         <Toolbar className="wereqet-hud-pill" aria-label="Desk actions" orientation="horizontal">
-          <HudTooltip label="New paper note" shortcut="N" side="top">
-            <ToolbarButton className="wereqet-hud-btn wereqet-hud-btn-primary" onClick={onAddNote}>
-              <Icon name="plus" size={14} strokeWidth={2.3} />
-              <span>Note</span>
-            </ToolbarButton>
-          </HudTooltip>
+          {!readOnly ? (
+            <>
+              <HudTooltip label="New paper note" shortcut="N" side="top">
+                <ToolbarButton className="wereqet-hud-btn wereqet-hud-btn-primary" onClick={onAddNote}>
+                  <Icon name="plus" size={14} strokeWidth={2.3} />
+                  <span>Note</span>
+                </ToolbarButton>
+              </HudTooltip>
 
-          <Menu>
-            <MenuTrigger
-              className="wereqet-hud-btn"
-              aria-label="Templates: insert diagram or note"
-            >
-              <Icon name="diagram" />
-              <span className="wereqet-btn-label-sm">Templates</span>
-            </MenuTrigger>
-
-            <MenuContent className="wereqet-menu" side="top" align="center" sideOffset={10}>
-              {DESK_TEMPLATES.map((tpl) => (
-                <MenuItem
-                  key={tpl.id}
-                  className="wereqet-menu-item"
-                  onSelect={() => onInsertTemplate(tpl.id)}
+              <Menu>
+                <MenuTrigger
+                  className="wereqet-hud-btn"
+                  aria-label="Templates: insert diagram or note"
                 >
-                  <span className="wereqet-col">
-                    <span>{tpl.label}</span>
-                    <span className="wereqet-tpl-desc">{tpl.description}</span>
-                  </span>
-                  <span className="wereqet-mono-tag">{tpl.badge}</span>
-                </MenuItem>
-              ))}
-            </MenuContent>
-          </Menu>
+                  <Icon name="diagram" />
+                  <span className="wereqet-btn-label-sm">Templates</span>
+                </MenuTrigger>
 
-          <ToolbarSeparator className="wereqet-hud-sep" />
+                <MenuContent className="wereqet-menu" side="top" align="center" sideOffset={10}>
+                  {DESK_TEMPLATES.map((tpl) => (
+                    <MenuItem
+                      key={tpl.id}
+                      className="wereqet-menu-item"
+                      onSelect={() => onInsertTemplate(tpl.id)}
+                    >
+                      <span className="wereqet-col">
+                        <span>{tpl.label}</span>
+                        <span className="wereqet-tpl-desc">{tpl.description}</span>
+                      </span>
+                      <span className="wereqet-mono-tag">{tpl.badge}</span>
+                    </MenuItem>
+                  ))}
+                </MenuContent>
+              </Menu>
 
-          <HudTooltip label="Desk ink pen" shortcut="I" side="top">
-            <Toggle
-              className="wereqet-hud-btn"
-              pressed={inkMode !== "off"}
-              onPressedChange={(next) => onSetInkMode(next ? "pen" : "off")}
-              aria-label="Desk ink pen"
-            >
-              <Icon name="pen" />
-              <span className="wereqet-btn-label-sm">Ink</span>
-            </Toggle>
-          </HudTooltip>
+              <ToolbarSeparator className="wereqet-hud-sep" />
 
-          <HudTooltip label="Group loose notes by color" shortcut="G" side="top">
-            <ToolbarButton
-              className="wereqet-hud-btn"
-              onClick={onGroupByColor}
-              aria-label="Group loose notes by color"
-            >
-              <Icon name="group" />
-              <span className="wereqet-btn-label-sm">Group</span>
-            </ToolbarButton>
-          </HudTooltip>
+              <HudTooltip label="Desk ink pen" shortcut="I" side="top">
+                <Toggle
+                  className="wereqet-hud-btn"
+                  pressed={inkMode !== "off"}
+                  onPressedChange={(next) => onSetInkMode(next ? "pen" : "off")}
+                  aria-label="Desk ink pen"
+                >
+                  <Icon name="pen" />
+                  <span className="wereqet-btn-label-sm">Ink</span>
+                </Toggle>
+              </HudTooltip>
 
-          <ToolbarSeparator className="wereqet-hud-sep" />
+              <HudTooltip label="Group loose notes by color" shortcut="G" side="top">
+                <ToolbarButton
+                  className="wereqet-hud-btn"
+                  onClick={onGroupByColor}
+                  aria-label="Group loose notes by color"
+                >
+                  <Icon name="group" />
+                  <span className="wereqet-btn-label-sm">Group</span>
+                </ToolbarButton>
+              </HudTooltip>
+
+              <ToolbarSeparator className="wereqet-hud-sep" />
+            </>
+          ) : null}
 
           <HudTooltip label="Zoom out" shortcut="-" side="top">
             <ToolbarButton

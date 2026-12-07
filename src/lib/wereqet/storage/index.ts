@@ -1,16 +1,31 @@
 export {
+  ALLOWED_IMAGE_MIMES,
+  exportAssetAsDataUrl,
+  getAssetBlob,
+  getAssetObjectUrl,
+  getCachedAssetUrl,
+  importAssetFromDataUrl,
+  ingestImageFile,
+  isAllowedRasterImageMime,
+} from "./assets.ts";
+export {
   exportBoardJson,
   exportBoardMarkdown,
+  exportWorkspaceBackupJson,
   formatBoardMarkdown,
   triggerBlobDownload,
 } from "./exporters.ts";
 export {
   assembleWorkspaceFromRecords,
+  deleteAssetFromIdb,
+  getAssetFromIdb,
   IDB_DB_NAME,
   IDB_DB_VERSION,
   isIndexedDbAvailable,
+  putAssetInIdb,
   readWorkspaceFromIdb,
   writeWorkspaceToIdb,
+  type AssetRecord,
   type IdbReadResult,
   type IdbWriteResult,
   type WorkspaceMetaRecord,
@@ -21,8 +36,10 @@ export {
   isValidInkColor,
   isValidTone,
   parseImportedBoardJson,
+  parseImportedJson,
   parseWorkspaceJson,
   sanitizeBoard,
+  type ParsedImportPayload,
 } from "./sanitize.ts";
 export {
   decodeBoardFromHash,

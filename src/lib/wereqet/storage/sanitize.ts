@@ -6,7 +6,9 @@ import {
   INK_COLOR_MAP,
   normalizeZOrders,
   NOTE_DEFAULT_WIDTH,
+  NOTE_MAX_HEIGHT,
   NOTE_MAX_WIDTH,
+  NOTE_MIN_HEIGHT,
   NOTE_MIN_WIDTH,
   NOTE_TEXT_MAX_LENGTH,
   PAPER_TONE_MAP,
@@ -79,12 +81,32 @@ export function sanitizeBoard(raw: unknown): Board | null {
     const item = rawNotes[i];
     if (!item || typeof item !== "object") continue;
     const n = item as Record<string, unknown>;
+    let image: Note["image"];
+    if (n.image && typeof n.image === "object") {
+      const img = n.image as Record<string, unknown>;
+      if (typeof img.assetId === "string" && isSafeKey(img.assetId)) {
+        const alt = typeof img.alt === "string" ? img.alt.trim().slice(0, 120) : undefined;
+        image = {
+          assetId: img.assetId,
+          width: Math.round(clampFinite(img.width, 32, 4096, 480)),
+          height: Math.round(clampFinite(img.height, 32, 4096, 360)),
+          ...(alt ? { alt } : {}),
+        };
+      }
+    }
+
+    const height =
+      typeof n.height === "number" && Number.isFinite(n.height)
+        ? Math.round(clampFinite(n.height, NOTE_MIN_HEIGHT, NOTE_MAX_HEIGHT, 160))
+        : undefined;
+
     rawSanitizedNotes.push({
       id: uniqueId(n.id, "n", seenNoteIds),
       text: typeof n.text === "string" ? n.text.slice(0, NOTE_TEXT_MAX_LENGTH) : "",
       x: clampCoord(n.x),
       y: clampCoord(n.y),
       width: Math.round(clampFinite(n.width, NOTE_MIN_WIDTH, NOTE_MAX_WIDTH, NOTE_DEFAULT_WIDTH)),
+      ...(height !== undefined ? { height } : {}),
       angle: clampFinite(n.angle, -8, 8, 0),
       tone: isValidTone(n.tone) ? n.tone : "parchment",
       pinned: Boolean(n.pinned),
@@ -93,6 +115,7 @@ export function sanitizeBoard(raw: unknown): Board | null {
       createdAt:
         typeof n.createdAt === "number" && Number.isFinite(n.createdAt) ? n.createdAt : Date.now(),
       flickCue: Boolean(n.flickCue),
+      ...(image ? { image } : {}),
     });
   }
 
@@ -242,6 +265,72 @@ export function parseImportedBoardJson(text: string): Board | null {
     const sanitized = sanitizeBoard(candidate);
     if (!sanitized) return null;
     return { ...sanitized, id: createId("board"), updatedAt: Date.now() };
+  } catch {
+    return null;
+  }
+}
+
+export interface ParsedImportPayload {
+  kind: "board" | "workspace";
+  boards: Board[];
+  activeBoardId: string;
+  assets: Record<string, string>;
+}
+
+const MAX_IMPORT_BOARDS = 50;
+const MAX_IMPORT_ASSETS = 100;
+
+function extractAssetsMap(rawAssets: unknown): Record<string, string> {
+  const assets: Record<string, string> = {};
+  if (!rawAssets || typeof rawAssets !== "object") return assets;
+  let count = 0;
+  for (const [k, v] of Object.entries(rawAssets as Record<string, unknown>)) {
+    if (count >= MAX_IMPORT_ASSETS) break;
+    if (isSafeKey(k) && typeof v === "string" && v.startsWith("data:image/")) {
+      assets[k] = v;
+      count++;
+    }
+  }
+  return assets;
+}
+
+export function parseImportedJson(text: string): ParsedImportPayload | null {
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return null;
+    const assets = extractAssetsMap(parsed.assets);
+
+    if (Array.isArray(parsed.boards)) {
+      const boards: Board[] = [];
+      const idRemap = new Map<string, string>();
+      for (const item of parsed.boards.slice(0, MAX_IMPORT_BOARDS)) {
+        const sanitized = sanitizeBoard(item);
+        if (!sanitized) continue;
+        const freshId = createId("board");
+        idRemap.set(sanitized.id, freshId);
+        boards.push({ ...sanitized, id: freshId });
+      }
+      if (boards.length === 0) return null;
+      const mappedActive =
+        typeof parsed.activeBoardId === "string" ? idRemap.get(parsed.activeBoardId) : undefined;
+      return {
+        kind: "workspace",
+        boards,
+        activeBoardId: mappedActive ?? boards[0].id,
+        assets,
+      };
+    }
+
+    const candidate = parsed.board && typeof parsed.board === "object" ? parsed.board : parsed;
+    const sanitized = sanitizeBoard(candidate);
+    if (!sanitized) return null;
+    const freshBoard: Board = { ...sanitized, id: createId("board"), updatedAt: Date.now() };
+    return {
+      kind: "board",
+      boards: [freshBoard],
+      activeBoardId: freshBoard.id,
+      assets,
+    };
   } catch {
     return null;
   }

@@ -19,6 +19,13 @@ const ICON_PATHS = {
       <line x1="12" x2="12" y1="2" y2="15" />
     </>
   ),
+  import: (
+    <>
+      <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+      <polyline points="8 10 12 14 16 10" />
+      <line x1="12" x2="12" y1="2" y2="14" />
+    </>
+  ),
   moon: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
   sun: (
     <>
@@ -140,6 +147,14 @@ const ICON_PATHS = {
       <path d="M21 3v5h-5" />
       <path d="M21 12a9 9 0 0 1-15.5 6.3L3 16" />
       <path d="M8 16H3v5" />
+    </>
+  ),
+  tidy: (
+    <>
+      <rect x="3" y="4" width="7" height="6" rx="1.2" />
+      <rect x="14" y="4" width="7" height="6" rx="1.2" />
+      <rect x="3" y="14" width="7" height="6" rx="1.2" />
+      <rect x="14" y="14" width="7" height="6" rx="1.2" />
     </>
   ),
 } as const;

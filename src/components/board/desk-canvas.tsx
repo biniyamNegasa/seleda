@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import type { MarqueeRect } from "../../hooks/use-pointer-tools";
+import type { MarqueeRect, ResizeAxis } from "../../hooks/use-pointer-tools";
 import type { ClusterViewItem, VisibleConnectorItem } from "../../lib/wereqet/board-geometry";
 import type { TemplateId } from "../../lib/wereqet/templates";
 import type { Note } from "../../lib/wereqet/types";
@@ -29,6 +29,8 @@ interface DeskCanvasProps {
   marqueeRect: MarqueeRect | null;
   inkMode: InkToolMode;
   strokeCount: number;
+  readOnly: boolean;
+  spotlightMatches: ReadonlySet<string> | null;
   refs: {
     desk: React.RefObject<HTMLDivElement | null>;
     grid: React.RefObject<HTMLDivElement | null>;
@@ -48,13 +50,16 @@ interface DeskCanvasProps {
     onDeskDoubleClick: (e: React.MouseEvent<HTMLDivElement>) => void;
     onChangeClusterLabel: (clusterId: string, label: string) => void;
     onToggleCollapseCluster: (clusterId: string) => void;
+    onTidyCluster: (clusterId: string) => void;
     onSelectConnector: (connectorId: string | null) => void;
     onUpdateConnectorLabel: (connectorId: string, label: string) => void;
     onToggleConnectorColor: (connectorId: string) => void;
     onDeleteConnector: (connectorId: string) => void;
     onNotePointerDown: (noteId: string, e: React.PointerEvent<HTMLElement>) => void;
-    onStartResize: (noteId: string, e: React.PointerEvent<HTMLElement>) => void;
+    onStartResize: (noteId: string, e: React.PointerEvent<HTMLElement>, axis?: ResizeAxis) => void;
     onKeyboardResize: (noteId: string, deltaPx: number) => void;
+    onKeyboardResizeHeight: (noteId: string, deltaPx: number) => void;
+    onResetHeight: (noteId: string) => void;
     onStartConnect: (noteId: string, e: React.PointerEvent<HTMLElement>) => void;
     onKeyboardConnect: (noteId: string) => void;
     onSelectNote: (noteId: string) => void;
@@ -69,6 +74,8 @@ interface DeskCanvasProps {
     onAddNote: () => void;
     onInsertTemplate: (templateId: TemplateId) => void;
     onResetStarter: () => void;
+    onDropImageFile: (file: File, clientX: number, clientY: number) => void;
+    onDropJsonFile: (file: File) => void;
   };
 }
 
@@ -90,11 +97,41 @@ export function DeskCanvas({
   marqueeRect,
   inkMode,
   strokeCount,
+  readOnly,
+  spotlightMatches,
   refs,
   register,
   handlers,
 }: DeskCanvasProps) {
-  const showEmptyState = notes.length === 0 && strokeCount === 0 && inkMode === "off";
+  const showEmptyState = !readOnly && notes.length === 0 && strokeCount === 0 && inkMode === "off";
+
+  const handleDragOver = (e: React.DragEvent<HTMLElement>) => {
+    if (readOnly) return;
+    if (e.dataTransfer?.types?.includes("Files")) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLElement>) => {
+    if (readOnly) return;
+    const files = e.dataTransfer?.files;
+    if (!files || files.length === 0) return;
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (file.type === "application/json" || file.name.toLowerCase().endsWith(".json")) {
+        e.preventDefault();
+        handlers.onDropJsonFile(file);
+        return;
+      }
+      if (file.type.startsWith("image/")) {
+        e.preventDefault();
+        handlers.onDropImageFile(file, e.clientX, e.clientY);
+        return;
+      }
+    }
+  };
+
   return (
     <main
       ref={refs.desk}
@@ -108,6 +145,8 @@ export function DeskCanvas({
       onPointerUp={handlers.onDeskPointerUp}
       onPointerCancel={handlers.onDeskPointerUp}
       onDoubleClick={handlers.onDeskDoubleClick}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
     >
       <div ref={refs.grid} className="wereqet-desk-grid" aria-hidden="true" />
       <div className="wereqet-desk-vignette" aria-hidden="true" />
@@ -134,11 +173,13 @@ export function DeskCanvas({
             label={cluster.label}
             noteCount={cluster.count}
             collapsed={cluster.collapsed}
+            readOnly={readOnly}
             x={cluster.x}
             y={cluster.y}
             registerElement={register.cluster}
             onChangeLabel={handlers.onChangeClusterLabel}
             onToggleCollapse={handlers.onToggleCollapseCluster}
+            onTidyCluster={handlers.onTidyCluster}
           />
         ))}
 
@@ -167,12 +208,16 @@ export function DeskCanvas({
             isClustered={Boolean(note.clusterId && clusteredIds.has(note.clusterId))}
             collapsedStackCount={stackLeadCounts.get(note.id) ?? 0}
             hiddenInStack={hiddenInStackIds.has(note.id)}
+            dimmed={spotlightMatches !== null && !spotlightMatches.has(note.id)}
+            readOnly={readOnly}
             connectTarget={connectTargetId === note.id}
             pendingConnectFromId={pendingConnectFromId}
             registerElement={register.note}
             onPointerDown={handlers.onNotePointerDown}
             onStartResize={handlers.onStartResize}
             onKeyboardResize={handlers.onKeyboardResize}
+            onKeyboardResizeHeight={handlers.onKeyboardResizeHeight}
+            onResetHeight={handlers.onResetHeight}
             onStartConnect={handlers.onStartConnect}
             onKeyboardConnect={handlers.onKeyboardConnect}
             onExpandStack={handlers.onToggleCollapseCluster}

@@ -6,7 +6,7 @@ import {
   formatBoardMarkdown,
   sanitizeBoard,
 } from "../storage/index.ts";
-import { sanitizeFilenameSegment, type Board } from "../types.ts";
+import { NOTE_MAX_WIDTH, sanitizeFilenameSegment, type Board } from "../types.ts";
 
 test("sanitizeBoard guards prototype pollution, deduplicates IDs, and prunes orphan clusters", () => {
   const malicious = JSON.parse(
@@ -258,7 +258,7 @@ test("adversarial imports: clamps extreme coordinates, rejects invalid connector
   assert.notEqual(extreme.id, "__proto__");
   assert.equal(extreme.notes[0].x, 50000);
   assert.equal(extreme.notes[0].y, -50000);
-  assert.equal(extreme.notes[0].width, 680);
+  assert.equal(extreme.notes[0].width, NOTE_MAX_WIDTH);
   assert.equal(extreme.notes[1].x, 0);
   assert.equal(extreme.notes[1].width, 210);
   assert.equal(extreme.connectors.length, 1);

@@ -8,52 +8,35 @@ import {
   computeContentBounds,
   getNoteHeight,
 } from "./board-geometry.ts";
+import { parseMarkdownBlocks, stripInlineMarkdown } from "./markdown.ts";
 import { parseNoteSegments, renderPeleDiagramForCanvasAsync } from "./pele.ts";
+import { getAssetBlob } from "./storage/assets.ts";
 import { triggerBlobDownload } from "./storage/exporters.ts";
 import { PAPER_TONE_MAP, sanitizeFilenameSegment, type Board } from "./types.ts";
 
-const CHECK_RE = /^(\s*-\s*\[)([ xX])(\]\s*)(.*)$/;
+const BASE_FONT = '400 15px "Geist Variable", "Noto Sans Ethiopic", system-ui, sans-serif';
+const MONO_FONT = '400 12.5px "Geist Mono Variable", ui-monospace, monospace';
 
-function wrapTextLines(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-): Array<{ text: string; checkbox?: boolean; checked?: boolean }> {
-  const result: Array<{ text: string; checkbox?: boolean; checked?: boolean }> = [];
-  for (const raw of text.split("\n")) {
-    const match = CHECK_RE.exec(raw);
-    const isCheck = Boolean(match);
-    const checked = match ? match[2].toLowerCase() === "x" : false;
-    const content = match ? match[4] : raw;
-    const availWidth = isCheck ? maxWidth - 22 : maxWidth;
-
-    if (!content) {
-      result.push({ text: "", checkbox: isCheck, checked });
-      continue;
-    }
-
-    let current = "";
-    let firstLine = true;
-    for (const word of content.split(/(\s+)/)) {
-      const candidate = current + word;
-      if (ctx.measureText(candidate).width <= availWidth || current === "") {
-        current = candidate;
-      } else {
-        result.push({ text: current.trimEnd(), checkbox: firstLine && isCheck, checked });
-        firstLine = false;
-        current = word.trimStart();
-      }
-    }
-    if (current || firstLine) {
-      result.push({ text: current.trimEnd(), checkbox: firstLine && isCheck, checked });
+function wrapPlainLine(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  if (!text) return [""];
+  const lines: string[] = [];
+  let current = "";
+  for (const word of text.split(/(\s+)/)) {
+    const candidate = current + word;
+    if (ctx.measureText(candidate).width <= maxWidth || current === "") {
+      current = candidate;
+    } else {
+      lines.push(current.trimEnd());
+      current = word.trimStart();
     }
   }
-  return result;
+  if (current || lines.length === 0) lines.push(current.trimEnd());
+  return lines;
 }
 
-function loadSvgImage(svg: string): Promise<HTMLImageElement | null> {
+function loadBlobImage(blob: Blob): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
-    const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+    const url = URL.createObjectURL(blob);
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(url);
@@ -65,6 +48,10 @@ function loadSvgImage(svg: string): Promise<HTMLImageElement | null> {
     };
     img.src = url;
   });
+}
+
+function loadSvgImage(svg: string): Promise<HTMLImageElement | null> {
+  return loadBlobImage(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
 }
 
 export interface ExportPngResult {
@@ -189,7 +176,8 @@ export async function exportBoardPng(
   for (const note of [...visibleNotes].sort((a, b) => a.zOrder - b.zOrder)) {
     const tone = PAPER_TONE_MAP[note.tone] ?? PAPER_TONE_MAP.parchment;
     const paperFill = isNight ? tone.nightFill : tone.dayFill;
-    const h = getNoteHeight(note.id, measuredHeights);
+    const h =
+      typeof note.height === "number" ? note.height : getNoteHeight(note.id, measuredHeights);
     const nx = note.x + offsetX;
     const ny = note.y + offsetY;
     const stackCount = stackLeadCounts.get(note.id) ?? 0;
@@ -203,6 +191,9 @@ export async function exportBoardPng(
       const img = await loadSvgImage(svgRes.svg);
       if (img) renderedDiagrams.set(seg.key, { img, width: svgRes.width, height: svgRes.height });
     }
+    const notePhotoImg = note.image
+      ? await getAssetBlob(note.image.assetId).then((b) => (b ? loadBlobImage(b) : null))
+      : null;
 
     ctx.save();
     ctx.translate(nx + note.width * 0.5, ny + h * 0.5);
@@ -253,11 +244,36 @@ export async function exportBoardPng(
       ctx.fill();
     }
 
-    ctx.font = '400 15px "Geist Variable", "Noto Sans Ethiopic", system-ui, sans-serif';
+    // Clip inner content cleanly to card interior (especially important for fixed-height notes)
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(1, 1, note.width - 2, h - 2, 4);
+    ctx.clip();
+
+    ctx.font = BASE_FONT;
     ctx.textBaseline = "top";
     let ty = 16;
     const lineHeight = 21.75;
     const innerW = note.width - 32;
+
+    if (notePhotoImg && note.image) {
+      const framePad = 5;
+      const imgAvailW = innerW - framePad * 2;
+      const aspect = Math.max(1, note.image.height) / Math.max(1, note.image.width);
+      const drawW = imgAvailW;
+      const drawH = Math.min(340, Math.min(h - ty - 28, Math.round(drawW * aspect)));
+      if (drawH > 16) {
+        ctx.fillStyle = "rgba(255, 253, 248, 0.85)";
+        ctx.strokeStyle = "rgba(64, 52, 38, 0.14)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(16, ty, innerW, drawH + framePad * 2, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.drawImage(notePhotoImg, 16 + framePad, ty + framePad, drawW, drawH);
+        ty += drawH + framePad * 2 + 10;
+      }
+    }
 
     for (const seg of segments) {
       if (ty > h - 10) break;
@@ -275,43 +291,152 @@ export async function exportBoardPng(
         continue;
       }
 
-      for (const line of wrapTextLines(ctx, seg.text, innerW)) {
-        if (ty + lineHeight > h - 6) break;
-        let tx = 16;
-        if (line.checkbox) {
-          ctx.strokeStyle = line.checked ? "#b85a3a" : "rgba(36, 31, 26, 0.5)";
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.roundRect(tx, ty + 3, 13, 13, 2.5);
-          if (line.checked) {
-            ctx.fillStyle = "#b85a3a";
-            ctx.fill();
-            ctx.strokeStyle = "#fbf7ec";
-            ctx.beginPath();
-            ctx.moveTo(tx + 3, ty + 9.5);
-            ctx.lineTo(tx + 5.5, ty + 12);
-            ctx.lineTo(tx + 10, ty + 6.5);
-            ctx.stroke();
-          } else {
-            ctx.stroke();
-          }
-          tx += 21;
+      for (const block of parseMarkdownBlocks(seg.text, seg.startLine)) {
+        if (ty > h - 8) break;
+
+        if (block.kind === "blank") {
+          ty += 12;
+          continue;
         }
 
-        ctx.fillStyle = line.checked ? "rgba(36, 31, 26, 0.55)" : "#241f1a";
-        ctx.fillText(line.text, tx, ty);
-        if (line.checked && line.text) {
-          const w = ctx.measureText(line.text).width;
-          ctx.strokeStyle = "rgba(36, 31, 26, 0.45)";
-          ctx.lineWidth = 1.2;
+        if (block.kind === "hr") {
+          ctx.strokeStyle = "rgba(64, 52, 38, 0.24)";
+          ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.moveTo(tx, ty + 9.5);
-          ctx.lineTo(tx + w, ty + 9.5);
+          ctx.moveTo(16, ty + 6);
+          ctx.lineTo(16 + innerW, ty + 6);
           ctx.stroke();
+          ty += 14;
+          continue;
         }
-        ty += lineHeight;
+
+        if (block.kind === "code-block") {
+          ctx.font = MONO_FONT;
+          const codeLines = block.code.split("\n");
+          const codeLH = 17.5;
+          const boxH = Math.min(h - ty - 10, codeLines.length * codeLH + 14);
+          if (boxH > 16) {
+            ctx.fillStyle = "rgba(36, 31, 26, 0.08)";
+            ctx.strokeStyle = "rgba(64, 52, 38, 0.14)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(16, ty, innerW, boxH, 5);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#241f1a";
+            let cy = ty + 7;
+            for (const cl of codeLines) {
+              if (cy + codeLH > ty + boxH) break;
+              ctx.fillText(cl, 24, cy);
+              cy += codeLH;
+            }
+            ty += boxH + 6;
+          }
+          ctx.font = BASE_FONT;
+          continue;
+        }
+
+        if (block.kind === "heading") {
+          const sz = block.level === 1 ? 19 : block.level === 2 ? 17 : 15.5;
+          const lh = sz * 1.32;
+          ctx.font = `700 ${sz}px "Geist Variable", "Noto Sans Ethiopic", system-ui, sans-serif`;
+          ctx.fillStyle = "#241f1a";
+          for (const wl of wrapPlainLine(ctx, stripInlineMarkdown(block.text), innerW)) {
+            if (ty + lh > h - 4) break;
+            ctx.fillText(wl, 16, ty);
+            ty += lh;
+          }
+          ty += 2;
+          ctx.font = BASE_FONT;
+          continue;
+        }
+
+        if (block.kind === "quote") {
+          ctx.font = 'italic 400 14.5px "Geist Variable", "Noto Sans Ethiopic", system-ui, sans-serif';
+          const wrapped = wrapPlainLine(ctx, stripInlineMarkdown(block.text), innerW - 14);
+          const startY = ty;
+          ctx.fillStyle = "#5a5045";
+          for (const wl of wrapped) {
+            if (ty + lineHeight > h - 4) break;
+            ctx.fillText(wl, 28, ty);
+            ty += lineHeight;
+          }
+          ctx.fillStyle = "rgba(165, 76, 46, 0.55)";
+          ctx.fillRect(16, startY + 2, 2.5, Math.max(14, ty - startY - 4));
+          ctx.font = BASE_FONT;
+          continue;
+        }
+
+        if (block.kind === "checklist") {
+          const indentPx = block.indent * 16;
+          const clean = stripInlineMarkdown(block.text);
+          const wrapped = wrapPlainLine(ctx, clean, innerW - indentPx - 22);
+          wrapped.forEach((wl, idx) => {
+            if (ty + lineHeight > h - 4) return;
+            const tx = 16 + indentPx;
+            if (idx === 0) {
+              ctx.strokeStyle = block.checked ? "#a54c2e" : "rgba(36, 31, 26, 0.5)";
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              ctx.roundRect(tx, ty + 3, 13, 13, 2.5);
+              if (block.checked) {
+                ctx.fillStyle = "#a54c2e";
+                ctx.fill();
+                ctx.strokeStyle = "#fbf7ec";
+                ctx.beginPath();
+                ctx.moveTo(tx + 3, ty + 9.5);
+                ctx.lineTo(tx + 5.5, ty + 12);
+                ctx.lineTo(tx + 10, ty + 6.5);
+                ctx.stroke();
+              } else {
+                ctx.stroke();
+              }
+            }
+            ctx.fillStyle = block.checked ? "rgba(36, 31, 26, 0.55)" : "#241f1a";
+            ctx.fillText(wl, tx + 21, ty);
+            if (block.checked && wl) {
+              const w = ctx.measureText(wl).width;
+              ctx.strokeStyle = "rgba(36, 31, 26, 0.45)";
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              ctx.moveTo(tx + 21, ty + 9.5);
+              ctx.lineTo(tx + 21 + w, ty + 9.5);
+              ctx.stroke();
+            }
+            ty += lineHeight;
+          });
+          continue;
+        }
+
+        if (block.kind === "bullet" || block.kind === "ordered") {
+          const indentPx = block.indent * 16;
+          const marker = block.kind === "bullet" ? "•" : block.marker;
+          const markerW = block.kind === "bullet" ? 14 : 22;
+          const wrapped = wrapPlainLine(ctx, stripInlineMarkdown(block.text), innerW - indentPx - markerW);
+          wrapped.forEach((wl, idx) => {
+            if (ty + lineHeight > h - 4) return;
+            const tx = 16 + indentPx;
+            if (idx === 0) {
+              ctx.fillStyle = "#5a5045";
+              ctx.fillText(marker, tx, ty);
+            }
+            ctx.fillStyle = "#241f1a";
+            ctx.fillText(wl, tx + markerW, ty);
+            ty += lineHeight;
+          });
+          continue;
+        }
+
+        // Plain line
+        ctx.fillStyle = "#241f1a";
+        for (const wl of wrapPlainLine(ctx, stripInlineMarkdown(block.text), innerW)) {
+          if (ty + lineHeight > h - 4) break;
+          ctx.fillText(wl, 16, ty);
+          ty += lineHeight;
+        }
       }
     }
+    ctx.restore();
     ctx.restore();
   }
 

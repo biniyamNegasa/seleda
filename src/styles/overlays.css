@@ -158,6 +158,42 @@
 }
 .wereqet-search-input:focus { border-color: var(--accent); }
 
+.wereqet-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.wereqet-filter-chip {
+  padding: 3px 9px;
+  border-radius: 9999px;
+  border: 1px solid var(--hud-border);
+  background: var(--desk-bg);
+  color: var(--ink-muted);
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+.wereqet-filter-chip:hover { color: var(--ink-primary); border-color: var(--accent); }
+.wereqet-filter-chip[aria-pressed="true"] {
+  background: var(--hud-active);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.wereqet-board-badge {
+  padding: 1px 7px;
+  border-radius: 9999px;
+  border: 1px solid var(--hud-border);
+  background: var(--desk-bg);
+  color: var(--ink-muted);
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+.wereqet-flex-gap { display: inline-flex; align-items: center; gap: 6px; }
+.wereqet-preview-banner { border-color: color-mix(in oklab, var(--accent) 45%, var(--hud-border)); }
+.wereqet-preview-text { font-size: 0.8rem; color: var(--ink-primary); }
+
 .wereqet-search-list {
   list-style: none;
   margin: 10px 0 0;

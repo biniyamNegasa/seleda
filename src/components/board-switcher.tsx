@@ -14,6 +14,7 @@ interface BoardSwitcherProps {
   onRenameBoard: (boardId: string, name: string) => void;
   onDeleteBoard: (boardId: string) => void;
   onResetStarter: () => void;
+  onRequestImport: () => void;
 }
 
 export function BoardSwitcher({
@@ -25,6 +26,7 @@ export function BoardSwitcher({
   onRenameBoard,
   onDeleteBoard,
   onResetStarter,
+  onRequestImport,
 }: BoardSwitcherProps) {
   const [open, setOpen] = React.useState(false);
   const [renaming, setRenaming] = React.useState(false);
@@ -164,6 +166,20 @@ export function BoardSwitcher({
             }}
           >
             <span>Duplicate current board</span>
+          </button>
+          <button
+            type="button"
+            className="wereqet-menu-item"
+            onClick={() => {
+              setOpen(false);
+              onRequestImport();
+            }}
+          >
+            <span className="wereqet-inline-flex wereqet-flex-gap">
+              <Icon name="import" size={14} />
+              <span>Import board / backup…</span>
+            </span>
+            <span className="wereqet-mono-tag">.json</span>
           </button>
           <button
             type="button"

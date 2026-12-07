@@ -77,6 +77,7 @@ export class PaperPhysicsEngine {
         existing.angle = note.angle;
         existing.tone = note.tone;
         existing.w = note.width;
+        if (typeof note.height === "number") existing.h = note.height;
         if (forceReset) {
           existing.x = note.x;
           existing.y = note.y;
@@ -107,7 +108,7 @@ export class PaperPhysicsEngine {
           angle: note.angle,
           flutterYaw: 0,
           w: note.width,
-          h: 132,
+          h: typeof note.height === "number" ? note.height : 132,
           tone: note.tone,
           pinned: note.pinned,
           clusterId: note.clusterId,
@@ -274,6 +275,44 @@ export class PaperPhysicsEngine {
     this.callbacks.onGather?.(movedCount);
     this.pendingCommit = true;
     return movedCount;
+  }
+
+  public glideNotesTo(
+    placements: Array<{ id: string; x: number; y: number; angle?: number }>,
+  ): void {
+    let anyMoved = false;
+    for (const p of placements) {
+      const body = this.bodies.get(p.id);
+      if (!body) continue;
+      if (typeof p.angle === "number") body.angle = p.angle;
+      const dist = Math.hypot(p.x - body.x, p.y - body.y);
+      if (dist < 1) {
+        body.x = p.x;
+        body.y = p.y;
+        clearSpring(body);
+        continue;
+      }
+      anyMoved = true;
+      if (this.reducedMotion) {
+        body.x = p.x;
+        body.y = p.y;
+        zeroMotion(body);
+      } else {
+        body.snapTargetX = p.x;
+        body.snapTargetY = p.y;
+        body.gatherSpring = true;
+        const ux = (p.x - body.x) / dist;
+        const uy = (p.y - body.y) / dist;
+        const kick = Math.min(360, dist * 0.9);
+        body.vx = ux * kick;
+        body.vy = uy * kick;
+        body.z = Math.max(body.z, Math.min(0.45, 0.16 + dist / 1100));
+        body.vz = 0.3;
+      }
+    }
+    if (anyMoved) {
+      this.pendingCommit = true;
+    }
   }
 
   public startDrag(

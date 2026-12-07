@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@ui-sdk/react/toolbar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
+import type { MarkdownFormatAction } from "../../lib/wereqet/markdown";
 import { noteHasPeleDiagram } from "../../lib/wereqet/pele";
 import { PAPER_TONES, type Note, type PaperTone } from "../../lib/wereqet/types";
 import { Icon } from "../icons";
@@ -46,6 +47,8 @@ export interface SelectedNoteToolbarProps {
   onTogglePin: (noteId: string) => void;
   onInsertChecklist: (noteId: string) => void;
   onInsertDiagram: (noteId: string) => void;
+  onFormatMarkdown: (noteId: string, action: MarkdownFormatAction) => void;
+  onResetHeight: (noteId: string) => void;
   onPeel: (noteId: string) => void;
   onDuplicate: (noteId: string) => void;
   onDelete: (noteId: string) => void;
@@ -68,6 +71,8 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
   onTogglePin,
   onInsertChecklist,
   onInsertDiagram,
+  onFormatMarkdown,
+  onResetHeight,
   onPeel,
   onDuplicate,
   onDelete,
@@ -84,7 +89,7 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
     if (w > 40 && Math.abs(w - measuredWidth) > 2) {
       setMeasuredWidth(w);
     }
-  }, [isClustered, isDiagramCode, measuredWidth]);
+  }, [editing, isClustered, isDiagramCode, measuredWidth, note.height]);
 
   const margin = 8;
   const topSafe = 66;
@@ -122,6 +127,8 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
   return (
     <div
       className="wereqet-note-toolbar-layer"
+      role="region"
+      aria-label="Selected note controls"
       style={{ transform: `translate3d(${clampedLeft}px, ${clampedTop}px, 0)` }}
     >
       <div ref={toolbarRef} className="wereqet-inline-flex">
@@ -187,6 +194,78 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
               <Icon name="checklist" size={14} />
             </ToolbarButton>
           </NoteToolTip>
+
+          {editing ? (
+            <>
+              <ToolbarSeparator className="wereqet-hud-sep" />
+              <NoteToolTip label="Heading (##)" side={tooltipSide}>
+                <ToolbarButton
+                  className="wereqet-note-tool-btn wereqet-md-btn"
+                  aria-label="Toggle heading"
+                  onClick={() => onFormatMarkdown(note.id, "heading")}
+                >
+                  H
+                </ToolbarButton>
+              </NoteToolTip>
+              <NoteToolTip label="Bold (Cmd/Ctrl+B)" side={tooltipSide}>
+                <ToolbarButton
+                  className="wereqet-note-tool-btn wereqet-md-btn"
+                  aria-label="Bold text"
+                  onClick={() => onFormatMarkdown(note.id, "bold")}
+                >
+                  <strong>B</strong>
+                </ToolbarButton>
+              </NoteToolTip>
+              <NoteToolTip label="Italic (Cmd/Ctrl+I)" side={tooltipSide}>
+                <ToolbarButton
+                  className="wereqet-note-tool-btn wereqet-md-btn"
+                  aria-label="Italic text"
+                  onClick={() => onFormatMarkdown(note.id, "italic")}
+                >
+                  <em>I</em>
+                </ToolbarButton>
+              </NoteToolTip>
+              <NoteToolTip label="Inline code (Cmd/Ctrl+E)" side={tooltipSide}>
+                <ToolbarButton
+                  className="wereqet-note-tool-btn wereqet-md-btn wereqet-md-btn-mono"
+                  aria-label="Inline code"
+                  onClick={() => onFormatMarkdown(note.id, "code")}
+                >
+                  {"</>"}
+                </ToolbarButton>
+              </NoteToolTip>
+              <NoteToolTip label="Bullet list" side={tooltipSide}>
+                <ToolbarButton
+                  className="wereqet-note-tool-btn wereqet-md-btn"
+                  aria-label="Toggle bullet list"
+                  onClick={() => onFormatMarkdown(note.id, "bullet")}
+                >
+                  •
+                </ToolbarButton>
+              </NoteToolTip>
+              <NoteToolTip label="Blockquote" side={tooltipSide}>
+                <ToolbarButton
+                  className="wereqet-note-tool-btn wereqet-md-btn"
+                  aria-label="Toggle quote"
+                  onClick={() => onFormatMarkdown(note.id, "quote")}
+                >
+                  “
+                </ToolbarButton>
+              </NoteToolTip>
+            </>
+          ) : null}
+
+          {typeof note.height === "number" ? (
+            <NoteToolTip label="Reset height to auto-fit" side={tooltipSide}>
+              <ToolbarButton
+                className="wereqet-note-tool-btn"
+                aria-label="Reset note height to auto-fit"
+                onClick={() => onResetHeight(note.id)}
+              >
+                Auto
+              </ToolbarButton>
+            </NoteToolTip>
+          ) : null}
 
           {!isDiagramCode ? (
             <NoteToolTip label="Insert Pele diagram" side={tooltipSide}>

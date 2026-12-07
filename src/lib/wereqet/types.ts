@@ -14,8 +14,11 @@ export const CONNECTOR_LABEL_MAX_LENGTH = 48;
 export const NOTE_TEXT_MAX_LENGTH = 4000;
 export const NOTE_MIN_WIDTH = 210;
 export const NOTE_DEFAULT_WIDTH = 236;
+export const IMAGE_NOTE_DEFAULT_WIDTH = 296;
 export const DIAGRAM_DEFAULT_WIDTH = 380;
-export const NOTE_MAX_WIDTH = 680;
+export const NOTE_MAX_WIDTH = 960;
+export const NOTE_MIN_HEIGHT = 96;
+export const NOTE_MAX_HEIGHT = 900;
 
 export interface ToneInfo {
   id: PaperTone;
@@ -92,12 +95,20 @@ export const INK_COLOR_MAP: Record<InkColor, InkPaletteInfo> = Object.fromEntrie
   INK_COLORS.map((c) => [c.id, c]),
 ) as Record<InkColor, InkPaletteInfo>;
 
+export interface NoteImage {
+  assetId: string;
+  width: number;
+  height: number;
+  alt?: string;
+}
+
 export interface Note {
   id: string;
   text: string;
   x: number;
   y: number;
   width: number;
+  height?: number;
   angle: number;
   tone: PaperTone;
   pinned: boolean;
@@ -105,6 +116,7 @@ export interface Note {
   zOrder: number;
   createdAt: number;
   flickCue?: boolean;
+  image?: NoteImage;
 }
 
 export interface ClusterMeta {

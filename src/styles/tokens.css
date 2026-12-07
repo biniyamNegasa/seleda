@@ -25,7 +25,7 @@
   --hud-border: light-dark(rgba(64, 52, 38, 0.14), rgba(242, 236, 225, 0.14));
   --hud-shadow: light-dark(0 2px 10px rgba(58, 44, 28, 0.08), 0 4px 16px rgba(8, 6, 4, 0.42));
 
-  --accent: light-dark(#b85a3a, #e08b63);
+  --accent: light-dark(#a54c2e, #e08b63);
   --accent-btn: light-dark(#a54c2e, #e08b63);
   --accent-ink: light-dark(#fdf9f4, #1b1612);
   --danger: light-dark(#a63b2d, #e07668);
