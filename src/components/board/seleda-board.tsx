@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { Analytics } from "@vercel/analytics/react";
 import { Toast, ToastAction, ToastClose, ToastRegion, ToastTitle } from "@ui-sdk/react/toast";
 import { useBoardActions } from "../../hooks/use-board-actions";
 import { useCamera, ZOOM_STEP_FACTOR } from "../../hooks/use-camera";
@@ -597,6 +598,7 @@ export function SeledaBoard() {
           </Toast>
         )}
       </ToastRegion>
+      <Analytics />
     </div>
   );
 }

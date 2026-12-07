@@ -29,6 +29,7 @@ self.addEventListener("activate", (event) => {
 function isCacheableStaticPath(pathname) {
   if (
     pathname === "/sw.js" ||
+    pathname.startsWith("/_vercel/") ||
     pathname.startsWith("/@") ||
     pathname.startsWith("/__") ||
     pathname.includes("/node_modules/")
