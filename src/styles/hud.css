@@ -285,6 +285,30 @@
   cursor: pointer;
 }
 
+.seleda-credit-wrap {
+  position: fixed;
+  bottom: 22px;
+  left: 16px;
+  z-index: 30;
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+  user-select: none;
+}
+
+.seleda-credit-link {
+  color: var(--ink-primary);
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in oklab, var(--ink-muted) 45%, transparent);
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.seleda-credit-link:hover,
+.seleda-credit-link:focus-visible {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
 @media (pointer: coarse) {
   .seleda-hud-btn, .seleda-note-tool-btn, .seleda-swatch { min-width: 44px; min-height: 44px; }
   .seleda-swatch-dot { width: 22px; height: 22px; }
@@ -295,6 +319,7 @@
 
 @media (max-width: 760px) {
   .seleda-minimap-wrap { bottom: 66px; right: 10px; }
+  .seleda-credit-wrap { display: none; }
 }
 
 @media (max-width: 680px) {

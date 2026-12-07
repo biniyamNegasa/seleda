@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
 
 const BASE_URL = process.env.SELEDA_URL || "http://localhost:3000/";
 const OUT_DIR =
-  process.env.SELEDA_EVIDENCE_DIR ||
-  "/home/biniyam/.gemini/antigravity/brain/43a27542-8f92-4c10-a5a5-80f9686ff0df/scratch/post_fix_evidence";
+  process.env.SELEDA_EVIDENCE_DIR || path.join(os.tmpdir(), "seleda-e2e-evidence");
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 function findChromiumExecutable() {

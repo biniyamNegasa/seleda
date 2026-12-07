@@ -537,6 +537,18 @@ export function SeledaBoard() {
         />
       ) : null}
 
+      <footer className="seleda-credit-wrap">
+        <span>Made by </span>
+        <a
+          href="https://x.com/biniyamnegasa"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="seleda-credit-link"
+        >
+          @biniyamnegasa
+        </a>
+      </footer>
+
       <Minimap
         board={activeBoard}
         camera={cameraState}

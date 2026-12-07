@@ -1,7 +1,15 @@
 import type { LayoutProps, Metadata } from "@farm.js/core";
 import "./globals.css";
 
+const siteOrigin =
+  process.env.SITE_URL ??
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : undefined) ??
+  (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined);
+
 export const metadata: Metadata = {
+  ...(siteOrigin ? { metadataBase: new URL(siteOrigin) } : {}),
   title: "Seleda (ሰሌዳ) — Paper-in-Air Spatial Thinking Board",
   description:
     "A local-first infinite spatial desk where lightweight matte paper notes glide through the air when flicked and magnetically snap together into organic clusters.",
@@ -12,7 +20,14 @@ export const metadata: Metadata = {
     title: "Seleda (ሰሌዳ) — Paper-in-Air Spatial Thinking Board",
     description:
       "A local-first infinite spatial desk where lightweight matte paper notes glide through the air when flicked and magnetically snap together into organic clusters.",
+    siteName: "Seleda",
     type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Seleda (ሰሌዳ) — Paper-in-Air Spatial Thinking Board",
+    description:
+      "A local-first infinite spatial desk where lightweight matte paper notes glide through the air when flicked and magnetically snap together into organic clusters.",
   },
 };
 

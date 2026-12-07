@@ -197,31 +197,65 @@ export function BrandMark({ size = 18 }: { size?: number }) {
       aria-hidden="true"
       className="seleda-shrink-0"
     >
+      {/* Framed studio board (Seleda) */}
       <rect
-        x="3.5"
-        y="5"
-        width="13"
-        height="14"
-        rx="2"
-        transform="rotate(-7 10 12)"
-        fill="#f7e8a4"
-        stroke="currentColor"
-        strokeOpacity="0.32"
-        strokeWidth="1.4"
+        x="1.5"
+        y="2.5"
+        width="21"
+        height="17.5"
+        rx="3.6"
+        fill="#2e251e"
       />
       <rect
-        x="7.5"
-        y="5.5"
-        width="13"
-        height="14"
+        x="3.3"
+        y="4.3"
+        width="17.4"
+        height="13.9"
         rx="2"
-        transform="rotate(4 14 12.5)"
+        fill="#f5f1e8"
+      />
+      {/* Butter note */}
+      <rect
+        x="4.8"
+        y="6.2"
+        width="7.2"
+        height="6.6"
+        rx="1.1"
+        transform="rotate(-4 8.4 9.5)"
+        fill="#f5e296"
+        stroke="#8a6e1c"
+        strokeOpacity="0.34"
+        strokeWidth="0.7"
+      />
+      {/* Sage note */}
+      <rect
+        x="13"
+        y="6"
+        width="6.1"
+        height="5.6"
+        rx="1.1"
+        transform="rotate(2 16 8.8)"
+        fill="#c7ddc4"
+        stroke="#3d613d"
+        strokeOpacity="0.3"
+        strokeWidth="0.7"
+      />
+      {/* Pinned parchment note */}
+      <rect
+        x="9.2"
+        y="10.2"
+        width="9"
+        height="6.8"
+        rx="1.2"
+        transform="rotate(1.5 13.7 13.6)"
         fill="#fbf7ec"
-        stroke="currentColor"
-        strokeOpacity="0.45"
-        strokeWidth="1.4"
+        stroke="#52422c"
+        strokeOpacity="0.3"
+        strokeWidth="0.7"
       />
-      <circle cx="14.2" cy="8.4" r="1.6" fill="var(--accent)" />
+      <circle cx="13.7" cy="11.8" r="1.25" fill="var(--accent)" />
+      {/* Board bottom ledge */}
+      <rect x="7" y="20.2" width="10" height="1.8" rx="0.9" fill="#2e251e" />
     </svg>
   );
 }

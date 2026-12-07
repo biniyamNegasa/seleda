@@ -320,10 +320,13 @@ export async function readLegacyWereqetIdb(): Promise<{
     if (!db) return null;
 
     try {
+      const hasMeta = db.objectStoreNames.contains(STORE_META);
       const hasAssets = db.objectStoreNames.contains(STORE_ASSETS);
-      const stores = hasAssets ? [STORE_META, STORE_BOARDS, STORE_ASSETS] : [STORE_META, STORE_BOARDS];
+      const stores: string[] = [STORE_BOARDS];
+      if (hasMeta) stores.push(STORE_META);
+      if (hasAssets) stores.push(STORE_ASSETS);
       const tx = db.transaction(stores, "readonly");
-      const meta = db.objectStoreNames.contains(STORE_META)
+      const meta = hasMeta
         ? await reqToPromise(tx.objectStore(STORE_META).get(META_KEY) as IDBRequest<WorkspaceMetaRecord | undefined>)
         : undefined;
       const rawBoards = await reqToPromise(tx.objectStore(STORE_BOARDS).getAll());

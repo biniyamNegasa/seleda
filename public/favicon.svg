@@ -1,9 +1,51 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none" role="img" aria-labelledby="title desc">
-  <title id="title">Seleda</title>
-  <desc id="desc">Two overlapping matte paper notes resting on a warm sunlit desk.</desc>
-  <rect width="512" height="512" rx="112" fill="#F5F1E8"/>
-  <rect x="132" y="136" width="224" height="224" rx="16" transform="rotate(-7 244 248)" fill="#F7E8A4" stroke="#806618" stroke-opacity="0.24" stroke-width="6"/>
-  <rect x="164" y="160" width="224" height="224" rx="16" transform="rotate(4 276 272)" fill="#FBF7EC" stroke="#52422C" stroke-opacity="0.2" stroke-width="6"/>
-  <path d="M214 236H332M214 278H304M214 320H274" stroke="#241F1A" stroke-opacity="0.65" stroke-width="14" stroke-linecap="round"/>
-  <circle cx="276" cy="186" r="14" fill="#B85A3A"/>
+  <title id="title">Seleda (ሰሌዳ)</title>
+  <desc id="desc">A warm walnut-framed studio board holding a magnetic cluster of matte paper notes anchored by a terracotta pushpin.</desc>
+
+  <!-- Outer studio board frame (Seleda) -->
+  <rect x="24" y="44" width="464" height="404" rx="72" fill="#2E251E"/>
+  <rect x="30" y="50" width="452" height="392" rx="66" stroke="#4E3F33" stroke-width="4"/>
+
+  <!-- Recessed sunlit desk-linen board surface -->
+  <rect x="56" y="76" width="400" height="332" rx="42" fill="#F5F1E8"/>
+
+  <!-- Subtle board dot-grid corners -->
+  <g fill="#4A3D2C" fill-opacity="0.18">
+    <circle cx="96" cy="116" r="5"/>
+    <circle cx="96" cy="368" r="5"/>
+    <circle cx="416" cy="116" r="5"/>
+    <circle cx="416" cy="368" r="5"/>
+  </g>
+
+  <!-- Magnetic snap connector hint between butter and sage notes -->
+  <line x1="252" y1="186" x2="288" y2="186" stroke="#B85A3A" stroke-opacity="0.65" stroke-width="6" stroke-dasharray="10 10" stroke-linecap="round"/>
+
+  <!-- Top-left butter note (slightly tilted mid-snap) -->
+  <g transform="rotate(-4 176 196)">
+    <rect x="104" y="128" width="154" height="142" rx="18" fill="#2A2118" fill-opacity="0.12" transform="translate(4 9)"/>
+    <rect x="104" y="128" width="154" height="142" rx="18" fill="#F5E296" stroke="#8A6E1C" stroke-opacity="0.28" stroke-width="5"/>
+    <path d="M132 174H224M132 204H202" stroke="#241F1A" stroke-opacity="0.58" stroke-width="11" stroke-linecap="round"/>
+  </g>
+
+  <!-- Top-right sage note -->
+  <g transform="rotate(2 344 184)">
+    <rect x="282" y="122" width="128" height="118" rx="18" fill="#2A2118" fill-opacity="0.1" transform="translate(3 7)"/>
+    <rect x="282" y="122" width="128" height="118" rx="18" fill="#C7DDC4" stroke="#3D613D" stroke-opacity="0.26" stroke-width="5"/>
+    <path d="M308 164H382M308 192H362" stroke="#241F1A" stroke-opacity="0.5" stroke-width="10" stroke-linecap="round"/>
+  </g>
+
+  <!-- Foreground parchment note (elevated & pinned) -->
+  <g transform="rotate(1.5 292 296)">
+    <rect x="200" y="218" width="188" height="150" rx="20" fill="#2A2118" fill-opacity="0.16" transform="translate(5 11)"/>
+    <rect x="200" y="218" width="188" height="150" rx="20" fill="#FBF7EC" stroke="#52422C" stroke-opacity="0.24" stroke-width="5"/>
+    <path d="M232 280H352M232 312H324" stroke="#241F1A" stroke-opacity="0.68" stroke-width="12" stroke-linecap="round"/>
+    <!-- Terracotta pushpin -->
+    <circle cx="294" cy="242" r="20" fill="#24160E" fill-opacity="0.22" transform="translate(2 4)"/>
+    <circle cx="294" cy="242" r="19" fill="#B85A3A"/>
+    <circle cx="288" cy="236" r="5.5" fill="#FFF4EC" fill-opacity="0.72"/>
+  </g>
+
+  <!-- Studio board bottom ledge / tray -->
+  <rect x="148" y="438" width="216" height="28" rx="14" fill="#2E251E"/>
+  <rect x="172" y="446" width="168" height="8" rx="4" fill="#B85A3A" fill-opacity="0.85"/>
 </svg>
