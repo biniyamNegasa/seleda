@@ -100,20 +100,6 @@ export function createBlankBoard(name = "Untitled Board"): Board {
     clusters: {},
     connectors: [],
     strokes: [],
-    notes: [
-      {
-        id: createId("n"),
-        text: "Fresh desk.\nDouble-click anywhere or press N to add notes.",
-        x: -118,
-        y: -64,
-        width: 236,
-        angle: -0.6,
-        tone: "parchment",
-        pinned: false,
-        clusterId: null,
-        zOrder: 1,
-        createdAt: now,
-      },
-    ],
+    notes: [],
   };
 }

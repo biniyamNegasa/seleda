@@ -1,0 +1,20 @@
+{
+  "name": "Wereqet (ወረቀት)",
+  "short_name": "Wereqet",
+  "description": "Local-first infinite spatial thinking board with tactile matte paper notes, magnetic clustering, and live diagrams.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f1e8",
+  "theme_color": "#b85a3a",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

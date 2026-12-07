@@ -101,11 +101,15 @@ export function useBoardActions(deps: BoardActionsDeps) {
       worldX: number,
       worldY: number,
       opts?: { tone?: PaperTone; text?: string; autoEdit?: boolean },
-    ) => {
+    ): string => {
       wereqetAudio.unlock();
       d().pushUndoSnapshot();
       const id = createId("n");
       const autoEdit = opts?.autoEdit ?? true;
+      const text = (opts?.text ?? "").slice(0, NOTE_TEXT_MAX_LENGTH);
+      const hasDiagram = noteHasPeleDiagram(text);
+      if (hasDiagram) preloadPele();
+      const width = hasDiagram ? DIAGRAM_DEFAULT_WIDTH : 236;
       d().updateActiveBoard((board) => {
         const normalized = normalizeZOrders(board.notes);
         return {
@@ -114,10 +118,10 @@ export function useBoardActions(deps: BoardActionsDeps) {
             ...normalized,
             {
               id,
-              text: (opts?.text ?? "").slice(0, NOTE_TEXT_MAX_LENGTH),
-              x: Math.round(worldX - 118),
+              text,
+              x: Math.round(worldX - width * 0.5),
               y: Math.round(worldY - 56),
-              width: 236,
+              width,
               angle: randomOrganicAngle(),
               tone: opts?.tone ?? lastToneRef.current,
               pinned: false,
@@ -135,6 +139,90 @@ export function useBoardActions(deps: BoardActionsDeps) {
         d().engineRef.current?.tossInNote(id);
         d().wakeLoop();
       });
+      return id;
+    };
+
+    const handleSplitNoteIntoSheets = (sourceNoteId: string, items: string[]) => {
+      if (items.length < 2) return;
+      const board = d().activeBoardRef.current;
+      const source = board.notes.find((n) => n.id === sourceNoteId);
+      if (!source) return;
+
+      wereqetAudio.unlock();
+      d().pushUndoSnapshot();
+
+      const body = d().engineRef.current?.bodies.get(sourceNoteId);
+      const anchorX = body ? body.x : source.x;
+      const anchorY = body ? body.y : source.y;
+      const cols = Math.min(4, Math.ceil(Math.sqrt(items.length)));
+      const rows = Math.ceil(items.length / cols);
+      const colStep = 264;
+      const rowStep = 158;
+      const startX = anchorX - ((cols - 1) * colStep) / 2;
+      const startY = anchorY - ((rows - 1) * rowStep) / 2;
+
+      const obstacles: RectBox[] = d()
+        .getExistingNoteRects()
+        .filter((r) => !(Math.abs(r.x - anchorX) < 4 && Math.abs(r.y - anchorY) < 4));
+
+      const createdNotes: Note[] = [];
+      const baseTime = Date.now();
+      let anyDiagram = false;
+
+      d().updateActiveBoard((current) => {
+        const remaining = normalizeZOrders(current.notes.filter((n) => n.id !== sourceNoteId));
+        const baseZ = remaining.length;
+
+        for (let i = 0; i < items.length; i++) {
+          const text = items[i].slice(0, NOTE_TEXT_MAX_LENGTH);
+          const hasDiag = noteHasPeleDiagram(text);
+          if (hasDiag) anyDiagram = true;
+          const width = hasDiag ? DIAGRAM_DEFAULT_WIDTH : 236;
+          const estHeight = hasDiag ? 220 : Math.min(220, 96 + Math.ceil(text.length / 28) * 20);
+          const col = i % cols;
+          const row = Math.floor(i / cols);
+          const desiredCenterX = startX + col * colStep + width * 0.5;
+          const desiredCenterY = startY + row * rowStep + estHeight * 0.5;
+          const origin = findCollisionFreeOrigin(width, estHeight, desiredCenterX, desiredCenterY, obstacles);
+          obstacles.push({ x: origin.x, y: origin.y, w: width, h: estHeight });
+
+          createdNotes.push({
+            id: createId("n"),
+            text,
+            x: Math.round(origin.x),
+            y: Math.round(origin.y),
+            width,
+            angle: randomOrganicAngle(),
+            tone: source.tone,
+            pinned: false,
+            clusterId: null,
+            zOrder: baseZ + i + 1,
+            createdAt: baseTime + i,
+          });
+        }
+
+        return {
+          ...current,
+          notes: [...remaining, ...createdNotes],
+          connectors: (current.connectors ?? []).filter(
+            (c) => c.fromId !== sourceNoteId && c.toId !== sourceNoteId,
+          ),
+        };
+      });
+
+      if (anyDiagram) preloadPele();
+      if (createdNotes.length > 0) {
+        d().ensureNotesVisible(createdNotes);
+        d().setSelectedNoteIds(new Set(createdNotes.map((n) => n.id)));
+        d().setEditingNoteId(null);
+        window.requestAnimationFrame(() => {
+          for (const n of createdNotes) d().engineRef.current?.tossInNote(n.id);
+          d().wakeLoop();
+        });
+        wereqetAudio.playSnap(0.7);
+        d().announce(`Split pasted text into ${createdNotes.length} paper notes`);
+        toastWithUndo(`Split into ${createdNotes.length} paper notes`, board.id);
+      }
     };
 
     const handleStartEdit = (noteId: string) => {
@@ -227,6 +315,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
 
     return {
       createNoteAt,
+      handleSplitNoteIntoSheets,
       handleAddNoteAtCenter: () => {
         const cam = d().cameraRef.current;
         const origin = findCollisionFreeOrigin(

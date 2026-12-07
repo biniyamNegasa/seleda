@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import {
   Dialog,
   DialogBackdrop,
@@ -8,11 +9,24 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
+import { toast } from "@ui-sdk/react/toast";
+import { collectDiagnosticsReport, formatBytes } from "../lib/wereqet/diagnostics";
+import { getServiceWorkerState, type ServiceWorkerState } from "../lib/wereqet/pwa";
+import {
+  getActiveStorageBackend,
+  getStorageHealth,
+  type StorageHealth,
+} from "../lib/wereqet/storage";
+import type { ResolvedTheme } from "../lib/wereqet/theme";
+import type { Board } from "../lib/wereqet/types";
 import { Icon } from "./icons";
 
 interface ShortcutsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  boards?: Board[];
+  activeBoard?: Board;
+  resolvedTheme?: ResolvedTheme;
 }
 
 const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
@@ -23,7 +37,7 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ["Cmd/Ctrl", "Z"], label: "Undo (add Shift or Ctrl+Y to Redo)" },
   { keys: ["Alt", "Drag note"], label: "Peel a single note free from a cluster or stack" },
   { keys: ["Shift", "Click"], label: "Multi-select notes (or drag empty desk with Cmd/Ctrl)" },
-  { keys: ["Cmd/Ctrl", "V"], label: "Paste text onto desk as a new note" },
+  { keys: ["Cmd/Ctrl", "V"], label: "Paste text onto desk (multi-item lists offer 1-click split)" },
   { keys: ["D"], label: "Toggle Daylight / Night lamp theme" },
   { keys: ["M"], label: "Toggle procedural paper & magnet sound" },
   { keys: ["0"], label: "Reset view / fit notes on desk" },
@@ -38,7 +52,66 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ["Esc"], label: "Finish editing, exit Ink mode, deselect, or close panel" },
 ];
 
-export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
+export function ShortcutsDialog({
+  open,
+  onOpenChange,
+  boards,
+  activeBoard,
+  resolvedTheme = "light",
+}: ShortcutsDialogProps) {
+  const [health, setHealth] = React.useState<StorageHealth>(() => ({
+    backend: getActiveStorageBackend(),
+    usageBytes: null,
+    quotaBytes: null,
+    persisted: null,
+  }));
+  const [swState, setSwState] = React.useState<ServiceWorkerState>("inactive");
+
+  React.useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void Promise.all([getStorageHealth(), getServiceWorkerState()]).then(([nextHealth, nextSw]) => {
+      if (cancelled) return;
+      setHealth(nextHealth);
+      setSwState(nextSw);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const handleCopyDiagnostics = React.useCallback(async () => {
+    if (!activeBoard || !boards) return;
+    try {
+      const report = await collectDiagnosticsReport({
+        boards,
+        activeBoard,
+        theme: resolvedTheme,
+      });
+      const json = JSON.stringify(report, null, 2);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(json);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = json;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      toast("Copied anonymized diagnostics (zero note text)");
+    } catch {
+      toast("Could not copy diagnostics");
+    }
+  }, [activeBoard, boards, resolvedTheme]);
+
+  const storageLabel = `${health.backend === "indexeddb" ? "IndexedDB" : "LocalStorage"}${
+    health.usageBytes !== null ? ` · ${formatBytes(health.usageBytes)} used` : ""
+  }${swState === "active" ? " · Offline ready" : ""}`;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop className="wereqet-dialog-backdrop" />
@@ -77,8 +150,23 @@ export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
 
         <p className="wereqet-dialog-tip">
           Tip: Start any line with <code>- [ ] </code> to create an interactive checklist item
-          (pressing Enter auto-continues). Everything auto-saves locally in your browser.
+          (pressing Enter auto-continues). Everything auto-saves locally on your device.
         </p>
+
+        {activeBoard && boards ? (
+          <div className="wereqet-dialog-footer">
+            <span className="wereqet-dialog-meta">{storageLabel}</span>
+            <button
+              type="button"
+              className="wereqet-hud-btn wereqet-hud-btn-xs wereqet-empty-secondary"
+              onClick={handleCopyDiagnostics}
+              title="Copies anonymized counts and environment info — never includes note text"
+            >
+              <Icon name="copy" size={13} />
+              <span>Copy diagnostics</span>
+            </button>
+          </div>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

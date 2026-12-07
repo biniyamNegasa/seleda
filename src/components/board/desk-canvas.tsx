@@ -3,11 +3,13 @@
 import * as React from "react";
 import type { MarqueeRect } from "../../hooks/use-pointer-tools";
 import type { ClusterViewItem, VisibleConnectorItem } from "../../lib/wereqet/board-geometry";
+import type { TemplateId } from "../../lib/wereqet/templates";
 import type { Note } from "../../lib/wereqet/types";
 import { ClusterLabel } from "../cluster-label";
 import { ConnectorPill } from "../connector-pill";
 import type { InkToolMode } from "../hud-bar";
 import { NoteCard } from "../note-card";
+import { EmptyDeskState } from "./empty-desk-state";
 
 interface DeskCanvasProps {
   boardName: string;
@@ -26,6 +28,7 @@ interface DeskCanvasProps {
   isPanning: boolean;
   marqueeRect: MarqueeRect | null;
   inkMode: InkToolMode;
+  strokeCount: number;
   refs: {
     desk: React.RefObject<HTMLDivElement | null>;
     grid: React.RefObject<HTMLDivElement | null>;
@@ -63,6 +66,9 @@ interface DeskCanvasProps {
     onDuplicate: (noteId: string) => void;
     onDeleteNote: (noteId: string) => void;
     onNudge: (noteId: string, dx: number, dy: number) => void;
+    onAddNote: () => void;
+    onInsertTemplate: (templateId: TemplateId) => void;
+    onResetStarter: () => void;
   };
 }
 
@@ -83,10 +89,12 @@ export function DeskCanvas({
   isPanning,
   marqueeRect,
   inkMode,
+  strokeCount,
   refs,
   register,
   handlers,
 }: DeskCanvasProps) {
+  const showEmptyState = notes.length === 0 && strokeCount === 0 && inkMode === "off";
   return (
     <main
       ref={refs.desk}
@@ -182,6 +190,14 @@ export function DeskCanvas({
       </div>
 
       <canvas ref={refs.inkCanvas} className="wereqet-ink-canvas" aria-hidden="true" />
+
+      {showEmptyState ? (
+        <EmptyDeskState
+          onAddNote={handlers.onAddNote}
+          onInsertTemplate={handlers.onInsertTemplate}
+          onResetStarter={handlers.onResetStarter}
+        />
+      ) : null}
     </main>
   );
 }

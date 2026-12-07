@@ -10,7 +10,7 @@ A local-first, infinite spatial thinking board where lightweight matte paper not
 - **Magnetic clusters & stacking:** Snap parallel edges together or drop notes directly on top of each other to bond them into a layered cluster, with optional cluster labels and `Alt+drag` / firm-tug peeling.
 - **One-click Group by color (`G`):** Swiftly swoop notes of the same paper tone into tidy snapped clusters while pinned notes stay anchored and pull matching-color sheets to them (fully Undoable).
 - **Procedural Web Audio foley:** Zero-asset paper flick whooshes, magnetic *thuck* snaps, gather sweeps, peel sweeps, and pin clicks.
-- **Local-first & portable:** Multi-board `localStorage` auto-save with cross-tab sync, compressed `#b=` share URLs, 2× PNG snapshots, Markdown export, and JSON backup/restore.
+- **Local-first & offline-ready:** Multi-board IndexedDB storage (with automatic `localStorage` migration and cross-tab sync), installable PWA service worker caching, Smart Paste Split for lists & Markdown headings, compressed `#b=` share URLs, 2× PNG snapshots, Markdown export, and JSON backup/restore.
 
 ## Development
 

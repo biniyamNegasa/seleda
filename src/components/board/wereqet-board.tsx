@@ -10,6 +10,7 @@ import { usePointerTools } from "../../hooks/use-pointer-tools";
 import { useWorkspace } from "../../hooks/use-workspace";
 import { wereqetAudio } from "../../lib/wereqet/audio";
 import { computeBoardView, getNoteHeight } from "../../lib/wereqet/board-geometry";
+import { registerServiceWorker } from "../../lib/wereqet/pwa";
 import { getResolvedTheme, subscribeThemeChanges, type ResolvedTheme } from "../../lib/wereqet/theme";
 import type { Board, Camera, InkColor } from "../../lib/wereqet/types";
 import { HudBar, type InkToolMode } from "../hud-bar";
@@ -218,6 +219,7 @@ export function WereqetBoard() {
     setShortcutsOpen,
     setInkMode,
     createNoteAt: actions.createNoteAt,
+    handleSplitNoteIntoSheets: actions.handleSplitNoteIntoSheets,
     handleAddNoteAtCenter: actions.handleAddNoteAtCenter,
     handleUndo: actions.handleUndo,
     handleRedo: actions.handleRedo,
@@ -238,6 +240,7 @@ export function WereqetBoard() {
     document.documentElement.dataset.theme = initTheme;
     setMuted(wereqetAudio.isMuted());
     if (typeof window !== "undefined" && window.innerWidth >= 960) setMinimapOpen(true);
+    registerServiceWorker();
 
     const rmMedia =
       typeof window.matchMedia === "function"
@@ -383,8 +386,11 @@ export function WereqetBoard() {
       onDuplicate: actions.handleDuplicate,
       onDeleteNote: actions.handleDeleteNote,
       onNudge: actions.handleNudge,
+      onAddNote: actions.handleAddNoteAtCenter,
+      onInsertTemplate: actions.handleInsertTemplate,
+      onResetStarter: workspace.handleResetStarter,
     }),
-    [actions, pointerTools.finishPointerInteraction, pointerTools.handleDeskDoubleClick, pointerTools.handleDeskPointerDown, pointerTools.handleDeskPointerMove, pointerTools.handleNotePointerDown, pointerTools.handleStartConnect, pointerTools.handleStartResize],
+    [actions, pointerTools.finishPointerInteraction, pointerTools.handleDeskDoubleClick, pointerTools.handleDeskPointerDown, pointerTools.handleDeskPointerMove, pointerTools.handleNotePointerDown, pointerTools.handleStartConnect, pointerTools.handleStartResize, workspace.handleResetStarter],
   );
 
   return (
@@ -456,6 +462,7 @@ export function WereqetBoard() {
         isPanning={pointerTools.isPanning}
         marqueeRect={pointerTools.marqueeRect}
         inkMode={inkMode}
+        strokeCount={activeBoard.strokes?.length ?? 0}
         refs={canvasRefs}
         register={canvasRegister}
         handlers={canvasHandlers}
@@ -505,7 +512,13 @@ export function WereqetBoard() {
 
       {mountedDialogs.shortcuts ? (
         <React.Suspense fallback={null}>
-          <LazyShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+          <LazyShortcutsDialog
+            open={shortcutsOpen}
+            onOpenChange={setShortcutsOpen}
+            boards={workspace.store.boards}
+            activeBoard={activeBoard}
+            resolvedTheme={resolvedTheme}
+          />
         </React.Suspense>
       ) : null}
 

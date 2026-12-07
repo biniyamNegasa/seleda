@@ -128,6 +128,20 @@ const ICON_PATHS = {
       <line x1="15" x2="15" y1="6" y2="21" />
     </>
   ),
+  copy: (
+    <>
+      <rect x="9" y="9" width="13" height="13" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </>
+  ),
+  refresh: (
+    <>
+      <path d="M3 12a9 9 0 0 1 15.5-6.3L21 8" />
+      <path d="M21 3v5h-5" />
+      <path d="M21 12a9 9 0 0 1-15.5 6.3L3 16" />
+      <path d="M8 16H3v5" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;
@@ -158,11 +172,11 @@ export function Icon({ name, size = 15, strokeWidth = 2, className }: IconProps)
   );
 }
 
-export function BrandMark() {
+export function BrandMark({ size = 18 }: { size?: number }) {
   return (
     <svg
-      width="18"
-      height="18"
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       aria-hidden="true"

@@ -97,3 +97,59 @@
   perspective: 1100px;
   z-index: 3;
 }
+
+.wereqet-empty-desk {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 76px 20px 88px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.wereqet-empty-card {
+  pointer-events: auto;
+  max-width: 390px;
+  width: 100%;
+  padding: 22px 24px;
+  border-radius: 16px;
+  background: var(--hud-surface);
+  border: 1px solid var(--hud-border);
+  box-shadow: 0 12px 32px rgba(24, 18, 12, 0.08);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  text-align: center;
+  color: var(--ink-primary);
+}
+
+.wereqet-empty-mark {
+  display: inline-flex;
+  margin-bottom: 10px;
+}
+
+.wereqet-empty-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.wereqet-empty-desc {
+  margin: 6px 0 16px;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.wereqet-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.wereqet-empty-secondary {
+  border: 1px solid var(--hud-border);
+  background: var(--desk-bg);
+}

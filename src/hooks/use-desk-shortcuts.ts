@@ -3,6 +3,7 @@
 import * as React from "react";
 import { toast } from "@ui-sdk/react/toast";
 import type { InkToolMode } from "../components/hud-bar";
+import { detectSmartPaste } from "../lib/wereqet/smart-paste";
 import type { Camera } from "../lib/wereqet/types";
 import { ZOOM_STEP_FACTOR } from "./use-camera";
 
@@ -33,7 +34,8 @@ export interface DeskShortcutsDeps {
   setSelectedConnectorId: React.Dispatch<React.SetStateAction<string | null>>;
   setSelectedNoteIds: React.Dispatch<React.SetStateAction<Set<string>>>;
   setPendingConnectFromId: React.Dispatch<React.SetStateAction<string | null>>;
-  createNoteAt: (worldX: number, worldY: number, opts?: { text?: string; autoEdit?: boolean }) => void;
+  createNoteAt: (worldX: number, worldY: number, opts?: { text?: string; autoEdit?: boolean }) => string;
+  handleSplitNoteIntoSheets: (sourceNoteId: string, items: string[]) => void;
   handleAddNoteAtCenter: () => void;
   handleUndo: () => boolean;
   handleRedo: () => boolean;
@@ -63,8 +65,21 @@ export function useDeskShortcuts(deps: DeskShortcutsDeps) {
       if (!text) return;
       e.preventDefault();
       const cam = depsRef.current.cameraRef.current;
-      depsRef.current.createNoteAt(-cam.x / cam.zoom, -cam.y / cam.zoom, { text, autoEdit: false });
-      toast("Pasted text as a new paper note");
+      const createdId = depsRef.current.createNoteAt(-cam.x / cam.zoom, -cam.y / cam.zoom, {
+        text,
+        autoEdit: false,
+      });
+      const split = detectSmartPaste(text);
+      if (split) {
+        toast(`Pasted as 1 note — split into ${split.items.length} sheets?`, {
+          action: {
+            label: `Split (${split.items.length})`,
+            onAction: () => depsRef.current.handleSplitNoteIntoSheets(createdId, split.items),
+          },
+        });
+      } else {
+        toast("Pasted text as a new paper note");
+      }
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
