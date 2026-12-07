@@ -8,12 +8,12 @@ import { useDeskShortcuts } from "../../hooks/use-desk-shortcuts";
 import { usePhysicsLoop } from "../../hooks/use-physics-loop";
 import { usePointerTools } from "../../hooks/use-pointer-tools";
 import { useWorkspace } from "../../hooks/use-workspace";
-import { wereqetAudio } from "../../lib/wereqet/audio";
-import { computeBoardView, getNoteHeight } from "../../lib/wereqet/board-geometry";
-import { registerServiceWorker } from "../../lib/wereqet/pwa";
-import { getSpotlightMatchingNoteIds } from "../../lib/wereqet/search";
-import { getResolvedTheme, subscribeThemeChanges, type ResolvedTheme } from "../../lib/wereqet/theme";
-import type { Board, Camera, InkColor } from "../../lib/wereqet/types";
+import { seledaAudio } from "../../lib/seleda/audio";
+import { computeBoardView, getNoteHeight } from "../../lib/seleda/board-geometry";
+import { registerServiceWorker } from "../../lib/seleda/pwa";
+import { getSpotlightMatchingNoteIds } from "../../lib/seleda/search";
+import { getResolvedTheme, subscribeThemeChanges, type ResolvedTheme } from "../../lib/seleda/theme";
+import type { Board, Camera, InkColor } from "../../lib/seleda/types";
 import { HudBar, type InkToolMode } from "../hud-bar";
 import { Minimap } from "../minimap";
 import { BatchToolbar } from "./batch-toolbar";
@@ -23,7 +23,7 @@ import { SelectedNoteToolbar } from "./note-toolbar";
 const LazySearchDialog = React.lazy(() => import("../search-dialog"));
 const LazyShortcutsDialog = React.lazy(() => import("../shortcuts-dialog"));
 
-export function WereqetBoard() {
+export function SeledaBoard() {
   const [selectedNoteIds, setSelectedNoteIds] = React.useState<Set<string>>(() => new Set());
   const [selectedConnectorId, setSelectedConnectorId] = React.useState<string | null>(null);
   const [pendingConnectFromId, setPendingConnectFromId] = React.useState<string | null>(null);
@@ -249,7 +249,7 @@ export function WereqetBoard() {
     themeRef.current = initTheme;
     setResolvedTheme(initTheme);
     document.documentElement.dataset.theme = initTheme;
-    setMuted(wereqetAudio.isMuted());
+    setMuted(seledaAudio.isMuted());
     if (typeof window !== "undefined" && window.innerWidth >= 960) setMinimapOpen(true);
     registerServiceWorker();
 
@@ -430,7 +430,7 @@ export function WereqetBoard() {
   );
 
   return (
-    <div className="wereqet-app">
+    <div className="seleda-app">
       <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
         {liveStatus}
       </div>
@@ -574,12 +574,12 @@ export function WereqetBoard() {
         </React.Suspense>
       ) : null}
 
-      <ToastRegion className="wereqet-toast-region" side="top" align="end" aria-label="Desk notifications">
+      <ToastRegion className="seleda-toast-region" side="top" align="end" aria-label="Desk notifications">
         {(t) => (
-          <Toast key={t.id} className="wereqet-toast">
-            <ToastTitle className="wereqet-flex-1">{t.title}</ToastTitle>
-            {t.action ? <ToastAction className="wereqet-hud-btn wereqet-hud-btn-xs wereqet-hud-btn-accent" /> : null}
-            <ToastClose className="wereqet-note-tool-btn" aria-label="Dismiss notification">
+          <Toast key={t.id} className="seleda-toast">
+            <ToastTitle className="seleda-flex-1">{t.title}</ToastTitle>
+            {t.action ? <ToastAction className="seleda-hud-btn seleda-hud-btn-xs seleda-hud-btn-accent" /> : null}
+            <ToastClose className="seleda-note-tool-btn" aria-label="Dismiss notification">
               ×
             </ToastClose>
           </Toast>

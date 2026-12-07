@@ -1,8 +1,8 @@
 /* Shared translucent warm paper chrome surface */
-.wereqet-hud-pill,
-.wereqet-note-toolbar,
-.wereqet-floating-banner,
-.wereqet-minimap-card {
+.seleda-hud-pill,
+.seleda-note-toolbar,
+.seleda-floating-banner,
+.seleda-minimap-card {
   background: var(--hud-surface);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -10,7 +10,7 @@
   box-shadow: var(--hud-shadow);
 }
 
-.wereqet-note-toolbar-layer {
+.seleda-note-toolbar-layer {
   position: fixed;
   top: 0;
   left: 0;
@@ -18,7 +18,7 @@
   pointer-events: none;
 }
 
-.wereqet-note-toolbar {
+.seleda-note-toolbar {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -32,12 +32,12 @@
   scrollbar-width: none;
 }
 
-.wereqet-note-toolbar::-webkit-scrollbar,
-.wereqet-hud-bottom .wereqet-hud-pill::-webkit-scrollbar {
+.seleda-note-toolbar::-webkit-scrollbar,
+.seleda-hud-bottom .seleda-hud-pill::-webkit-scrollbar {
   display: none;
 }
 
-.wereqet-swatch {
+.seleda-swatch {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -50,7 +50,7 @@
   cursor: pointer;
 }
 
-.wereqet-swatch-dot {
+.seleda-swatch-dot {
   display: block;
   width: 17px;
   height: 17px;
@@ -59,14 +59,14 @@
   transition: transform 120ms ease, border-color 120ms ease;
 }
 
-.wereqet-swatch:hover .wereqet-swatch-dot { transform: scale(1.16); }
-.wereqet-swatch[aria-pressed="true"] .wereqet-swatch-dot {
+.seleda-swatch:hover .seleda-swatch-dot { transform: scale(1.16); }
+.seleda-swatch[aria-pressed="true"] .seleda-swatch-dot {
   border-color: var(--ink-primary);
   box-shadow: 0 0 0 2px var(--hud-surface-solid), 0 0 0 3.5px var(--accent);
 }
 
-.wereqet-note-tool-btn,
-.wereqet-hud-btn {
+.seleda-note-tool-btn,
+.seleda-hud-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -79,14 +79,14 @@
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-.wereqet-note-tool-btn {
+.seleda-note-tool-btn {
   min-width: 26px;
   min-height: 26px;
   padding: 0 6px;
   font-size: 0.75rem;
 }
 
-.wereqet-hud-btn {
+.seleda-hud-btn {
   gap: 6px;
   min-width: 32px;
   min-height: 32px;
@@ -95,36 +95,36 @@
   font-weight: 500;
 }
 
-.wereqet-note-tool-btn:hover,
-.wereqet-hud-btn:hover { background: var(--hud-hover); }
+.seleda-note-tool-btn:hover,
+.seleda-hud-btn:hover { background: var(--hud-hover); }
 
-.wereqet-note-tool-btn[aria-pressed="true"],
-.wereqet-hud-btn[aria-pressed="true"],
-.wereqet-hud-btn[data-active="true"] {
+.seleda-note-tool-btn[aria-pressed="true"],
+.seleda-hud-btn[aria-pressed="true"],
+.seleda-hud-btn[data-active="true"] {
   background: var(--hud-active);
   color: var(--accent);
 }
 
-.wereqet-note-tool-btn[data-danger="true"]:hover {
+.seleda-note-tool-btn[data-danger="true"]:hover {
   color: var(--danger);
   background: color-mix(in oklab, var(--danger) 14%, transparent);
 }
 
-.wereqet-note-tool-btn-xs { min-width: 22px; min-height: 22px; padding: 0; }
-.wereqet-hud-btn-icon { padding: 0; width: 32px; }
-.wereqet-hud-btn-sm { min-height: 28px; padding: 0 9px; font-size: 0.75rem; }
-.wereqet-hud-btn-xs { min-height: 26px; padding: 0 10px; font-size: 0.75rem; }
-.wereqet-hud-btn-danger { color: var(--danger); }
-.wereqet-hud-btn-accent { color: var(--accent); font-weight: 600; }
-.wereqet-hud-btn-zoom { min-width: 52px; padding: 0 6px; }
+.seleda-note-tool-btn-xs { min-width: 22px; min-height: 22px; padding: 0; }
+.seleda-hud-btn-icon { padding: 0; width: 32px; }
+.seleda-hud-btn-sm { min-height: 28px; padding: 0 9px; font-size: 0.75rem; }
+.seleda-hud-btn-xs { min-height: 26px; padding: 0 10px; font-size: 0.75rem; }
+.seleda-hud-btn-danger { color: var(--danger); }
+.seleda-hud-btn-accent { color: var(--accent); font-weight: 600; }
+.seleda-hud-btn-zoom { min-width: 52px; padding: 0 6px; }
 
-.wereqet-hud-btn-primary { background: var(--accent-btn); color: var(--accent-ink); }
-.wereqet-hud-btn-primary:hover {
+.seleda-hud-btn-primary { background: var(--accent-btn); color: var(--accent-ink); }
+.seleda-hud-btn-primary:hover {
   background: color-mix(in oklab, var(--accent-btn), black 10%);
   color: var(--accent-ink);
 }
 
-.wereqet-hud-top {
+.seleda-hud-top {
   position: fixed;
   top: 14px;
   left: 14px;
@@ -137,7 +137,7 @@
   z-index: 40;
 }
 
-.wereqet-hud-pill {
+.seleda-hud-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -147,7 +147,7 @@
   max-width: 100%;
 }
 
-.wereqet-brand {
+.seleda-brand {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -160,7 +160,7 @@
   color: var(--ink-primary);
 }
 
-.wereqet-brand-am {
+.seleda-brand-am {
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
@@ -168,9 +168,9 @@
   font-size: 0.875rem;
 }
 
-.wereqet-board-name { max-width: 150px; }
+.seleda-board-name { max-width: 150px; }
 
-.wereqet-hud-sep {
+.seleda-hud-sep {
   width: 1px;
   height: 18px;
   background: var(--hud-border);
@@ -178,16 +178,16 @@
   flex: 0 0 auto;
 }
 
-.wereqet-mono-tag {
+.seleda-mono-tag {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 0.72rem;
   color: var(--ink-muted);
 }
 
-.wereqet-tpl-desc { font-size: 0.7rem; color: var(--ink-muted); }
+.seleda-tpl-desc { font-size: 0.7rem; color: var(--ink-muted); }
 
-.wereqet-floating-banner {
+.seleda-floating-banner {
   position: fixed;
   top: 66px;
   left: 50%;
@@ -203,7 +203,7 @@
   white-space: nowrap;
 }
 
-.wereqet-hud-bottom {
+.seleda-hud-bottom {
   position: fixed;
   bottom: 16px;
   left: 50%;
@@ -217,7 +217,7 @@
   max-width: calc(100vw - 20px);
 }
 
-.wereqet-hint-line {
+.seleda-hint-line {
   font-size: 0.72rem;
   color: var(--ink-muted);
   background: var(--hud-surface);
@@ -230,7 +230,7 @@
   white-space: nowrap;
 }
 
-.wereqet-kbd {
+.seleda-kbd {
   display: inline-block;
   padding: 0 5px;
   border-radius: 4px;
@@ -242,7 +242,7 @@
   line-height: 1.45;
 }
 
-.wereqet-minimap-wrap {
+.seleda-minimap-wrap {
   position: fixed;
   right: 14px;
   bottom: 16px;
@@ -250,7 +250,7 @@
   pointer-events: auto;
 }
 
-.wereqet-minimap-card {
+.seleda-minimap-card {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -258,14 +258,14 @@
   border-radius: 12px;
 }
 
-.wereqet-minimap-header {
+.seleda-minimap-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 2px;
 }
 
-.wereqet-minimap-canvas {
+.seleda-minimap-canvas {
   display: block;
   width: 184px;
   height: 120px;
@@ -276,7 +276,7 @@
   touch-action: none;
 }
 
-.wereqet-minimap-toggle {
+.seleda-minimap-toggle {
   width: 36px;
   height: 36px;
   padding: 0;
@@ -286,19 +286,19 @@
 }
 
 @media (pointer: coarse) {
-  .wereqet-hud-btn, .wereqet-note-tool-btn, .wereqet-swatch { min-width: 44px; min-height: 44px; }
-  .wereqet-swatch-dot { width: 22px; height: 22px; }
-  .wereqet-check-box { width: 20px; height: 20px; margin-top: 1px; }
-  .wereqet-cluster-pill { min-height: 36px; padding: 6px 13px; }
-  .wereqet-hint-line { display: none; }
+  .seleda-hud-btn, .seleda-note-tool-btn, .seleda-swatch { min-width: 44px; min-height: 44px; }
+  .seleda-swatch-dot { width: 22px; height: 22px; }
+  .seleda-check-box { width: 20px; height: 20px; margin-top: 1px; }
+  .seleda-cluster-pill { min-height: 36px; padding: 6px 13px; }
+  .seleda-hint-line { display: none; }
 }
 
 @media (max-width: 760px) {
-  .wereqet-minimap-wrap { bottom: 66px; right: 10px; }
+  .seleda-minimap-wrap { bottom: 66px; right: 10px; }
 }
 
 @media (max-width: 680px) {
-  .wereqet-brand-text {
+  .seleda-brand-text {
     position: absolute;
     clip-path: inset(50%);
     overflow: hidden;
@@ -309,14 +309,14 @@
     border: 0;
     white-space: nowrap;
   }
-  .wereqet-hint-line, .wereqet-btn-label-sm { display: none; }
-  .wereqet-hud-top { top: 10px; left: 10px; right: 10px; gap: 6px; }
-  .wereqet-hud-pill { padding: 4px 6px; gap: 2px; }
-  .wereqet-hud-bottom .wereqet-hud-pill { overflow-x: auto; scrollbar-width: none; }
+  .seleda-hint-line, .seleda-btn-label-sm { display: none; }
+  .seleda-hud-top { top: 10px; left: 10px; right: 10px; gap: 6px; }
+  .seleda-hud-pill { padding: 4px 6px; gap: 2px; }
+  .seleda-hud-bottom .seleda-hud-pill { overflow-x: auto; scrollbar-width: none; }
 }
 
 @media (max-width: 460px) {
-  .wereqet-brand-am { display: none; }
-  .wereqet-brand { padding: 0 4px; }
-  .wereqet-hud-sep { margin: 0 1px; }
+  .seleda-brand-am { display: none; }
+  .seleda-brand { padding: 0 4px; }
+  .seleda-hud-sep { margin: 0 1px; }
 }

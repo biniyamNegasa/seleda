@@ -195,7 +195,7 @@ export function BrandMark({ size = 18 }: { size?: number }) {
       viewBox="0 0 24 24"
       fill="none"
       aria-hidden="true"
-      className="wereqet-shrink-0"
+      className="seleda-shrink-0"
     >
       <rect
         x="3.5"

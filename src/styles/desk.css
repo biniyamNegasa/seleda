@@ -1,4 +1,4 @@
-.wereqet-app {
+.seleda-app {
   position: relative;
   width: 100vw;
   height: 100dvh;
@@ -7,7 +7,7 @@
   isolation: isolate;
 }
 
-.wereqet-desk {
+.seleda-desk {
   position: relative;
   width: 100%;
   height: 100%;
@@ -18,31 +18,31 @@
   -webkit-user-select: none;
 }
 
-.wereqet-desk[data-panning="true"] {
+.seleda-desk[data-panning="true"] {
   cursor: grabbing;
 }
 
-.wereqet-desk[data-marquee="true"],
-.wereqet-desk[data-ink-mode="pen"] {
+.seleda-desk[data-marquee="true"],
+.seleda-desk[data-ink-mode="pen"] {
   cursor: crosshair;
 }
 
-.wereqet-desk[data-ink-mode="eraser"] {
+.seleda-desk[data-ink-mode="eraser"] {
   cursor: cell;
 }
 
-.wereqet-desk[data-ink-mode="pen"] .wereqet-world,
-.wereqet-desk[data-ink-mode="eraser"] .wereqet-world,
-.wereqet-desk[data-ink-mode="pen"] .wereqet-note,
-.wereqet-desk[data-ink-mode="eraser"] .wereqet-note,
-.wereqet-desk[data-ink-mode="pen"] .wereqet-cluster-label,
-.wereqet-desk[data-ink-mode="eraser"] .wereqet-cluster-label,
-.wereqet-desk[data-ink-mode="pen"] .wereqet-connector-anchor,
-.wereqet-desk[data-ink-mode="eraser"] .wereqet-connector-anchor {
+.seleda-desk[data-ink-mode="pen"] .seleda-world,
+.seleda-desk[data-ink-mode="eraser"] .seleda-world,
+.seleda-desk[data-ink-mode="pen"] .seleda-note,
+.seleda-desk[data-ink-mode="eraser"] .seleda-note,
+.seleda-desk[data-ink-mode="pen"] .seleda-cluster-label,
+.seleda-desk[data-ink-mode="eraser"] .seleda-cluster-label,
+.seleda-desk[data-ink-mode="pen"] .seleda-connector-anchor,
+.seleda-desk[data-ink-mode="eraser"] .seleda-connector-anchor {
   pointer-events: none;
 }
 
-.wereqet-desk-vignette {
+.seleda-desk-vignette {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -50,7 +50,7 @@
   z-index: 1;
 }
 
-.wereqet-desk-grid {
+.seleda-desk-grid {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -58,7 +58,7 @@
   z-index: 0;
 }
 
-.wereqet-air-canvas {
+.seleda-air-canvas {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -67,7 +67,7 @@
   z-index: 2;
 }
 
-.wereqet-ink-canvas {
+.seleda-ink-canvas {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -76,7 +76,7 @@
   z-index: 6;
 }
 
-.wereqet-marquee {
+.seleda-marquee {
   position: absolute;
   pointer-events: none;
   border: 1.5px dashed var(--accent);
@@ -86,7 +86,7 @@
 }
 
 /* Infinite World Layer (centered on SSR first paint; updated imperatively on client) */
-.wereqet-world {
+.seleda-world {
   position: absolute;
   top: 0;
   left: 0;
@@ -98,7 +98,7 @@
   z-index: 3;
 }
 
-.wereqet-empty-desk {
+.seleda-empty-desk {
   position: absolute;
   inset: 0;
   display: grid;
@@ -108,7 +108,7 @@
   z-index: 4;
 }
 
-.wereqet-empty-card {
+.seleda-empty-card {
   pointer-events: auto;
   max-width: 390px;
   width: 100%;
@@ -123,33 +123,33 @@
   color: var(--ink-primary);
 }
 
-.wereqet-empty-mark {
+.seleda-empty-mark {
   display: inline-flex;
   margin-bottom: 10px;
 }
 
-.wereqet-empty-title {
+.seleda-empty-title {
   margin: 0;
   font-size: 1.02rem;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-.wereqet-empty-desc {
+.seleda-empty-desc {
   margin: 6px 0 16px;
   font-size: 0.84rem;
   line-height: 1.5;
   color: var(--ink-muted);
 }
 
-.wereqet-empty-actions {
+.seleda-empty-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
 }
 
-.wereqet-empty-secondary {
+.seleda-empty-secondary {
   border: 1px solid var(--hud-border);
   background: var(--desk-bg);
 }

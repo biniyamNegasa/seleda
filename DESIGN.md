@@ -1,6 +1,6 @@
-# Wereqet (ወረቀት) — DESIGN.md
+# Seleda (ሰሌዳ) — DESIGN.md
 
-This document defines the visual language, spatial physics, tokens, and interaction judgment for **Wereqet**. Every UI surface, note, shadow, animation, and sound should feel like real lightweight matte paper on an architect's sunlit studio desk — never like a sterile SaaS whiteboard or generic glassmorphic dashboard.
+This document defines the visual language, spatial physics, tokens, and interaction judgment for **Seleda**. Every UI surface, note, shadow, animation, and sound should feel like real lightweight matte paper on an architect's sunlit studio desk — never like a sterile SaaS whiteboard or generic glassmorphic dashboard.
 
 ---
 
@@ -59,8 +59,8 @@ Every paper tone uses dark warm ink (`#241f1a`) in Daylight and softly dimmed ma
 
 ## 3. Typography
 
-- **Note body & UI:** Local bundled `Geist Variable` (`--font-sans`) with OS-native Ethiopic fallbacks (`Noto Sans Ethiopic`, `Kefa`, `Ebrima`, `Nyala`) so English and Amharic (`ወረቀት`) sit harmoniously side by side with zero external font network requests.
-- **Wordmark / Brand:** Tracked uppercase sans (`WEREQET` paired with `ወረቀት` in `lang="am"`).
+- **Note body & UI:** Local bundled `Geist Variable` (`--font-sans`) with OS-native Ethiopic fallbacks (`Noto Sans Ethiopic`, `Kefa`, `Ebrima`, `Nyala`) so English and Amharic (`ሰሌዳ`) sit harmoniously side by side with zero external font network requests.
+- **Wordmark / Brand:** Tracked uppercase sans (`SELEDA` paired with `ሰሌዳ` in `lang="am"`).
 - **Shortcuts, telemetry, timestamps:** Local bundled `Geist Mono Variable` (`--font-mono`, `tabular-nums`).
 - **Note text sizing:** `15px` (`0.9375rem`), line-height `1.45`, comfortable `16px` padding, resizable width `210px`–`680px` (default `236px`; Pele diagram cards auto-widen to `380px`).
 

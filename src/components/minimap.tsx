@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { computeContentBounds, getNoteHeight } from "../lib/wereqet/board-geometry";
-import { INK_COLOR_MAP, PAPER_TONE_MAP, type Board, type Camera } from "../lib/wereqet/types";
+import { computeContentBounds, getNoteHeight } from "../lib/seleda/board-geometry";
+import { INK_COLOR_MAP, PAPER_TONE_MAP, type Board, type Camera } from "../lib/seleda/types";
 import { Icon } from "./icons";
 
 interface MinimapProps {
@@ -180,14 +180,14 @@ export const Minimap = React.memo(function Minimap({
   };
 
   return (
-    <aside className="wereqet-minimap-wrap" aria-label="Board mini-map">
+    <aside className="seleda-minimap-wrap" aria-label="Board mini-map">
       {open ? (
-        <div className="wereqet-minimap-card">
-          <div className="wereqet-minimap-header">
-            <span className="wereqet-mono-tag">Map</span>
+        <div className="seleda-minimap-card">
+          <div className="seleda-minimap-header">
+            <span className="seleda-mono-tag">Map</span>
             <button
               type="button"
-              className="wereqet-note-tool-btn wereqet-note-tool-btn-xs"
+              className="seleda-note-tool-btn seleda-note-tool-btn-xs"
               aria-label="Hide mini-map"
               onClick={onToggleOpen}
             >
@@ -200,7 +200,7 @@ export const Minimap = React.memo(function Minimap({
             height={MAP_H}
             role="img"
             aria-label="Spatial board overview map"
-            className="wereqet-minimap-canvas"
+            className="seleda-minimap-canvas"
             onPointerDown={(e) => {
               e.stopPropagation();
               draggingRef.current = true;
@@ -222,7 +222,7 @@ export const Minimap = React.memo(function Minimap({
       ) : (
         <button
           type="button"
-          className="wereqet-hud-pill wereqet-minimap-toggle"
+          className="seleda-hud-pill seleda-minimap-toggle"
           aria-label="Show spatial mini-map"
           title="Show mini-map"
           onClick={onToggleOpen}

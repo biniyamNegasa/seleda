@@ -450,7 +450,7 @@ export async function exportBoardPng(
 
   ctx.font = '600 11px "Geist Mono Variable", monospace';
   ctx.fillStyle = isNight ? "rgba(242, 236, 225, 0.42)" : "rgba(36, 31, 26, 0.42)";
-  ctx.fillText(`WEREQET (ወረቀት) · ${board.name}`, 24, worldH - 22);
+  ctx.fillText(`SELEDA (ሰሌዳ) · ${board.name}`, 24, worldH - 22);
 
   return new Promise<ExportPngResult>((resolve) => {
     canvas.toBlob((blob) => {
@@ -458,7 +458,7 @@ export async function exportBoardPng(
         resolve({ ok: false, scale });
         return;
       }
-      triggerBlobDownload(blob, `wereqet-${sanitizeFilenameSegment(board.name)}.png`);
+      triggerBlobDownload(blob, `seleda-${sanitizeFilenameSegment(board.name)}.png`);
       resolve({ ok: true, scale });
     }, "image/png");
   });

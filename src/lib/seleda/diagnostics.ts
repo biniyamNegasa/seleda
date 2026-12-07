@@ -5,7 +5,7 @@ import type { ResolvedTheme } from "./theme.ts";
 import type { Board } from "./types.ts";
 
 export interface DiagnosticsReport {
-  app: "wereqet";
+  app: "seleda";
   privacy: "anonymized-no-note-text";
   generatedAt: string;
   workspace: {
@@ -86,7 +86,7 @@ export function buildDiagnosticsReport(params: {
   const collapsedClusters = activeClusters.filter((c) => c.collapsed).length;
 
   return {
-    app: "wereqet",
+    app: "seleda",
     privacy: "anonymized-no-note-text",
     generatedAt: params.now ?? new Date().toISOString(),
     workspace: {

@@ -23,7 +23,7 @@ export async function exportBoardJson(board: Board): Promise<void> {
   const hasAssets = Object.keys(assets).length > 0;
   const data = JSON.stringify(
     {
-      format: "wereqet-board",
+      format: "seleda-board",
       version: 2,
       exportedAt: new Date().toISOString(),
       board,
@@ -34,7 +34,7 @@ export async function exportBoardJson(board: Board): Promise<void> {
   );
   triggerBlobDownload(
     new Blob([data], { type: "application/json" }),
-    `wereqet-${sanitizeFilenameSegment(board.name)}.json`,
+    `seleda-${sanitizeFilenameSegment(board.name)}.json`,
   );
 }
 
@@ -52,7 +52,7 @@ export async function exportWorkspaceBackupJson(store: WorkspaceStore): Promise<
   const stamp = new Date().toISOString().slice(0, 10);
   const data = JSON.stringify(
     {
-      format: "wereqet-workspace",
+      format: "seleda-workspace",
       version: 1,
       exportedAt: new Date().toISOString(),
       activeBoardId: store.activeBoardId,
@@ -64,7 +64,7 @@ export async function exportWorkspaceBackupJson(store: WorkspaceStore): Promise<
   );
   triggerBlobDownload(
     new Blob([data], { type: "application/json" }),
-    `wereqet-workspace-backup-${stamp}.json`,
+    `seleda-workspace-backup-${stamp}.json`,
   );
 }
 
@@ -131,6 +131,6 @@ export function formatBoardMarkdown(board: Board): string {
 export function exportBoardMarkdown(board: Board): void {
   triggerBlobDownload(
     new Blob([formatBoardMarkdown(board)], { type: "text/markdown;charset=utf-8" }),
-    `wereqet-${sanitizeFilenameSegment(board.name)}.md`,
+    `seleda-${sanitizeFilenameSegment(board.name)}.md`,
   );
 }

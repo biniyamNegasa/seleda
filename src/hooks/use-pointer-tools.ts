@@ -2,10 +2,10 @@
 
 import * as React from "react";
 import type { InkToolMode } from "../components/hud-bar";
-import { pointHitsStroke, type ConnectPreview } from "../lib/wereqet/air-renderer";
-import { wereqetAudio } from "../lib/wereqet/audio";
-import { getNoteHeight, simplifyStrokePoints } from "../lib/wereqet/board-geometry";
-import type { PaperPhysicsEngine } from "../lib/wereqet/physics";
+import { pointHitsStroke, type ConnectPreview } from "../lib/seleda/air-renderer";
+import { seledaAudio } from "../lib/seleda/audio";
+import { getNoteHeight, simplifyStrokePoints } from "../lib/seleda/board-geometry";
+import type { PaperPhysicsEngine } from "../lib/seleda/physics";
 import {
   createId,
   NOTE_MAX_HEIGHT,
@@ -16,7 +16,7 @@ import {
   type Camera,
   type InkColor,
   type InkStroke,
-} from "../lib/wereqet/types";
+} from "../lib/seleda/types";
 import { MAX_ZOOM, MIN_ZOOM } from "./use-camera";
 
 export type ResizeAxis = "width" | "height" | "corner";
@@ -137,7 +137,7 @@ export function usePointerTools(deps: PointerToolsDeps) {
 
       handleStartConnect: (fromId: string, e: React.PointerEvent<HTMLElement>) => {
         if (e.button !== 0) return;
-        wereqetAudio.unlock();
+        seledaAudio.unlock();
         const w = d().screenToWorld(e.clientX, e.clientY);
         d().connectPreviewRef.current = { fromId, toX: w.x, toY: w.y, snapToId: null };
         pointerStateRef.current = { kind: "connect", pointerId: e.pointerId, fromId };
@@ -149,7 +149,7 @@ export function usePointerTools(deps: PointerToolsDeps) {
       handleNotePointerDown: (noteId: string, e: React.PointerEvent<HTMLElement>) => {
         if (e.button !== 0) return;
         e.stopPropagation();
-        wereqetAudio.unlock();
+        seledaAudio.unlock();
 
         if (d().pendingConnectFromIdRef.current) {
           const fromId = d().pendingConnectFromIdRef.current!;
@@ -204,7 +204,7 @@ export function usePointerTools(deps: PointerToolsDeps) {
         }
 
         if (e.button !== 0 && e.button !== 1) return;
-        wereqetAudio.unlock();
+        seledaAudio.unlock();
         d().setSelectedConnectorId(null);
         if (!e.shiftKey && !e.metaKey && !e.ctrlKey) d().setSelectedNoteIds(new Set());
         d().setEditingNoteId(null);
@@ -482,7 +482,7 @@ export function usePointerTools(deps: PointerToolsDeps) {
         if (d().inkModeRef.current !== "off") return;
         if (
           e.target instanceof HTMLElement &&
-          e.target.closest(".wereqet-note, .wereqet-cluster-label, .wereqet-connector-anchor")
+          e.target.closest(".seleda-note, .seleda-cluster-label, .seleda-connector-anchor")
         ) {
           return;
         }

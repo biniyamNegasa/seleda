@@ -1,4 +1,4 @@
-const CACHE_NAME = "wereqet-shell-v1";
+const CACHE_NAME = "seleda-shell-v1";
 const CORE_ASSETS = ["/", "/manifest.webmanifest", "/favicon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -18,7 +18,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith("wereqet-") && key !== CACHE_NAME)
+            .filter((key) => (key.startsWith("seleda-") || key.startsWith("wereqet-")) && key !== CACHE_NAME)
             .map((key) => caches.delete(key)),
         ),
       )

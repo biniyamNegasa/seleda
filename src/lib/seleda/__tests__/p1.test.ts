@@ -182,7 +182,7 @@ test("image MIME guard blocks SVG scripts and parseImportedJson restores workspa
   assert.equal(sanitized.notes[1].image, undefined);
 
   const backupJson = JSON.stringify({
-    format: "wereqet-workspace",
+    format: "seleda-workspace",
     version: 1,
     activeBoardId: "orig_b2",
     boards: [

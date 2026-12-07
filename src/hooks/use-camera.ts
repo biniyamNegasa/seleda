@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { computeContentBounds, getNoteHeight } from "../lib/wereqet/board-geometry";
-import type { PaperPhysicsEngine } from "../lib/wereqet/physics";
-import type { Board, Camera, Note } from "../lib/wereqet/types";
+import { computeContentBounds, getNoteHeight } from "../lib/seleda/board-geometry";
+import type { PaperPhysicsEngine } from "../lib/seleda/physics";
+import type { Board, Camera, Note } from "../lib/seleda/types";
 
 export const MIN_ZOOM = 0.35;
 export const MAX_ZOOM = 2.2;
@@ -256,7 +256,7 @@ export function useCamera(options: {
       // Allow native vertical scrolling inside a selected or editing fixed-height note that overflows
       if (!e.ctrlKey && !e.metaKey && e.target instanceof Element) {
         const scroller = e.target.closest(
-          '.wereqet-note[data-fixed-height="true"][data-selected="true"] .wereqet-note-scroll, .wereqet-note[data-fixed-height="true"][data-editing="true"] .wereqet-note-scroll',
+          '.seleda-note[data-fixed-height="true"][data-selected="true"] .seleda-note-scroll, .seleda-note[data-fixed-height="true"][data-editing="true"] .seleda-note-scroll',
         );
         if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) {
           return;

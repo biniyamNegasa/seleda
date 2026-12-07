@@ -2,14 +2,17 @@ import { createStarterBoard } from "../starter.ts";
 import { createId, type WorkspaceStore } from "../types.ts";
 import {
   isIndexedDbAvailable,
+  putAssetInIdb,
+  readLegacyWereqetIdb,
   readWorkspaceFromIdb,
   writeWorkspaceToIdb,
 } from "./idb.ts";
 import { parseWorkspaceJson } from "./sanitize.ts";
 
-export const WORKSPACE_STORAGE_KEY = "wereqet-boards-v1";
-const PENDING_FLUSH_TS_KEY = "wereqet-boards-flush-ts";
-const SYNC_CHANNEL_NAME = "wereqet-workspace-sync";
+export const WORKSPACE_STORAGE_KEY = "seleda-boards-v1";
+const LEGACY_WORKSPACE_STORAGE_KEY = "wereqet-boards-v1";
+const PENDING_FLUSH_TS_KEY = "seleda-boards-flush-ts";
+const SYNC_CHANNEL_NAME = "seleda-workspace-sync";
 const TAB_ID = createId("tab");
 
 export type StorageBackend = "indexeddb" | "localstorage";
@@ -43,7 +46,9 @@ export function getActiveStorageBackend(): StorageBackend {
 function readLocalStorageWorkspace(): WorkspaceStore | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(WORKSPACE_STORAGE_KEY) ??
+      window.localStorage.getItem(LEGACY_WORKSPACE_STORAGE_KEY);
     return raw ? parseWorkspaceJson(raw) : null;
   } catch {
     return null;
@@ -186,6 +191,24 @@ export async function loadWorkspaceAsync(): Promise<LoadWorkspaceAsyncResult> {
       activeBackend = "indexeddb";
       if (pendingFlushTs > 0) clearPendingFlushTs();
       return { store: idbResult.store, backend: "indexeddb", migratedFromLocalStorage: false };
+    }
+
+    // Case B2: Migrate any legacy `wereqet-db` IndexedDB boards & image assets seamlessly
+    const legacyIdb = await readLegacyWereqetIdb();
+    if (legacyIdb) {
+      for (const asset of legacyIdb.assets) {
+        await putAssetInIdb(asset);
+      }
+      const migrated = await writeWorkspaceToIdb(legacyIdb.workspace.store);
+      if (migrated.ok) {
+        activeBackend = "indexeddb";
+        clearPendingFlushTs();
+        return {
+          store: legacyIdb.workspace.store,
+          backend: "indexeddb",
+          migratedFromLocalStorage: false,
+        };
+      }
     }
 
     // Case C: First run after IndexedDB upgrade — migrate existing localStorage boards cleanly

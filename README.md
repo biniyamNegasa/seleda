@@ -1,6 +1,6 @@
-# Wereqet (ወረቀት)
+# Seleda (ሰሌዳ)
 
-> *Wereqet* (ወረቀት) means *paper* in Amharic.
+> *Seleda* (ሰሌዳ) means *board* in Amharic.
 
 A local-first, infinite spatial thinking board where lightweight matte paper notes glide through the air when flicked and magnetically snap together into organic clusters.
 

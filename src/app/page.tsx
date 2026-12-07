@@ -1,7 +1,7 @@
-import { WereqetBoard } from "../components/board/wereqet-board";
+import { SeledaBoard } from "../components/board/seleda-board";
 
 export const dynamic = "force-static";
 
 export default function HomePage() {
-  return <WereqetBoard />;
+  return <SeledaBoard />;
 }

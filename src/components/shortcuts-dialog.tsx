@@ -10,15 +10,15 @@ import {
   DialogTitle,
 } from "@ui-sdk/react/dialog";
 import { toast } from "@ui-sdk/react/toast";
-import { collectDiagnosticsReport, formatBytes } from "../lib/wereqet/diagnostics";
-import { getServiceWorkerState, type ServiceWorkerState } from "../lib/wereqet/pwa";
+import { collectDiagnosticsReport, formatBytes } from "../lib/seleda/diagnostics";
+import { getServiceWorkerState, type ServiceWorkerState } from "../lib/seleda/pwa";
 import {
   getActiveStorageBackend,
   getStorageHealth,
   type StorageHealth,
-} from "../lib/wereqet/storage";
-import type { ResolvedTheme } from "../lib/wereqet/theme";
-import type { Board } from "../lib/wereqet/types";
+} from "../lib/seleda/storage";
+import type { ResolvedTheme } from "../lib/seleda/theme";
+import type { Board } from "../lib/seleda/types";
 import { Icon } from "./icons";
 
 interface ShortcutsDialogProps {
@@ -114,32 +114,32 @@ export function ShortcutsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogBackdrop className="wereqet-dialog-backdrop" />
-      <DialogContent className="wereqet-dialog">
-        <div className="wereqet-dialog-header">
+      <DialogBackdrop className="seleda-dialog-backdrop" />
+      <DialogContent className="seleda-dialog">
+        <div className="seleda-dialog-header">
           <div>
-            <DialogTitle className="wereqet-dialog-title">Desk Guide &amp; Shortcuts</DialogTitle>
-            <DialogDescription className="wereqet-dialog-desc">
+            <DialogTitle className="seleda-dialog-title">Desk Guide &amp; Shortcuts</DialogTitle>
+            <DialogDescription className="seleda-dialog-desc">
               Flick notes to glide them across the desk. Snap edges together or drop notes directly
               on top of each other to stick them into a cluster, press G to group by color, or give
               a firm tug to peel one free.
             </DialogDescription>
           </div>
           <DialogClose
-            className="wereqet-hud-btn wereqet-hud-btn-icon"
+            className="seleda-hud-btn seleda-hud-btn-icon"
             aria-label="Close shortcuts dialog"
           >
             <Icon name="close" size={16} />
           </DialogClose>
         </div>
 
-        <ul className="wereqet-shortcuts-list">
+        <ul className="seleda-shortcuts-list">
           {SHORTCUTS.map((item) => (
-            <li key={item.label} className="wereqet-shortcut-row">
-              <span className="wereqet-ink-text">{item.label}</span>
-              <span className="wereqet-shortcut-keys">
+            <li key={item.label} className="seleda-shortcut-row">
+              <span className="seleda-ink-text">{item.label}</span>
+              <span className="seleda-shortcut-keys">
                 {item.keys.map((k) => (
-                  <kbd key={k} className="wereqet-kbd">
+                  <kbd key={k} className="seleda-kbd">
                     {k}
                   </kbd>
                 ))}
@@ -148,7 +148,7 @@ export function ShortcutsDialog({
           ))}
         </ul>
 
-        <p className="wereqet-dialog-tip">
+        <p className="seleda-dialog-tip">
           Tip: Notes support Markdown (<code># headings</code>, <code>**bold**</code>,{" "}
           <code>*italic*</code>, <code>`code`</code>, <code>&gt; quotes</code>, <code>- [ ]</code>{" "}
           checklists) with <code>Cmd/Ctrl+B/I/E</code> while editing. Drag right, bottom, or corner
@@ -156,11 +156,11 @@ export function ShortcutsDialog({
         </p>
 
         {activeBoard && boards ? (
-          <div className="wereqet-dialog-footer">
-            <span className="wereqet-dialog-meta">{storageLabel}</span>
+          <div className="seleda-dialog-footer">
+            <span className="seleda-dialog-meta">{storageLabel}</span>
             <button
               type="button"
-              className="wereqet-hud-btn wereqet-hud-btn-xs wereqet-empty-secondary"
+              className="seleda-hud-btn seleda-hud-btn-xs seleda-empty-secondary"
               onClick={handleCopyDiagnostics}
               title="Copies anonymized counts and environment info — never includes note text"
             >

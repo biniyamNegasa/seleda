@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CLUSTER_LABEL_MAX_LENGTH } from "../lib/wereqet/types";
+import { CLUSTER_LABEL_MAX_LENGTH } from "../lib/seleda/types";
 import { Icon } from "./icons";
 
 interface ClusterLabelProps {
@@ -60,15 +60,15 @@ export const ClusterLabel = React.memo(function ClusterLabel({
   return (
     <div
       ref={setRef}
-      className="wereqet-cluster-label"
+      className="seleda-cluster-label"
       style={{ transform: `translate3d(${Math.round(x)}px, ${Math.round(y - 38)}px, 0)` }}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      <div className="wereqet-cluster-bar">
+      <div className="seleda-cluster-bar">
         <button
           type="button"
-          className="wereqet-cluster-fold-btn"
+          className="seleda-cluster-fold-btn"
           aria-label={
             collapsed
               ? `Expand stack ${label || "cluster"} (${noteCount} sheets)`
@@ -82,14 +82,14 @@ export const ClusterLabel = React.memo(function ClusterLabel({
             name="chevron-down"
             size={12}
             strokeWidth={2.3}
-            className="wereqet-cluster-chevron"
+            className="seleda-cluster-chevron"
           />
         </button>
 
         {!collapsed && !readOnly && onTidyCluster ? (
           <button
             type="button"
-            className="wereqet-cluster-fold-btn"
+            className="seleda-cluster-fold-btn"
             aria-label={`Tidy ${label || "cluster"} notes into a clean grid`}
             title="Tidy cluster into a neat grid"
             onClick={() => onTidyCluster(clusterId)}
@@ -102,7 +102,7 @@ export const ClusterLabel = React.memo(function ClusterLabel({
           <input
             ref={inputRef}
             type="text"
-            className="wereqet-cluster-input"
+            className="seleda-cluster-input"
             value={draft}
             aria-label="Cluster label"
             placeholder="Cluster label..."
@@ -125,14 +125,14 @@ export const ClusterLabel = React.memo(function ClusterLabel({
         ) : (
           <button
             type="button"
-            className="wereqet-cluster-pill"
+            className="seleda-cluster-pill"
             data-empty={!label ? "true" : "false"}
             onClick={() => {
               if (!readOnly) setEditing(true);
             }}
           >
             <span>{label || "+ Label cluster"}</span>
-            <span className="wereqet-mono-tag">{noteCount}</span>
+            <span className="seleda-mono-tag">{noteCount}</span>
             <span className="visually-hidden">
               {label ? " notes — rename cluster" : " notes — add cluster label"}
             </span>

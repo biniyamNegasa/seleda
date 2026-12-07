@@ -4,9 +4,9 @@ import path from "node:path";
 import { chromium } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
 
-const BASE_URL = process.env.WEREQET_URL || "http://localhost:3000/";
+const BASE_URL = process.env.SELEDA_URL || "http://localhost:3000/";
 const OUT_DIR =
-  process.env.WEREQET_EVIDENCE_DIR ||
+  process.env.SELEDA_EVIDENCE_DIR ||
   "/home/biniyam/.gemini/antigravity/brain/43a27542-8f92-4c10-a5a5-80f9686ff0df/scratch/post_fix_evidence";
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -55,12 +55,12 @@ try {
     await page.waitForTimeout(150);
 
     const ssr = await page.evaluate(() => {
-      const visibleTooltips = Array.from(document.querySelectorAll(".wereqet-tooltip")).filter((el) => {
+      const visibleTooltips = Array.from(document.querySelectorAll(".seleda-tooltip")).filter((el) => {
         const cs = getComputedStyle(el);
         const r = el.getBoundingClientRect();
         return cs.display !== "none" && r.width > 0 && r.height > 0;
       });
-      const notes = Array.from(document.querySelectorAll(".wereqet-note")).map((el) => {
+      const notes = Array.from(document.querySelectorAll(".seleda-note")).map((el) => {
         const r = el.getBoundingClientRect();
         return {
           id: el.getAttribute("data-note-id"),
@@ -101,7 +101,7 @@ try {
       });
       await ctx.addInitScript((t) => {
         localStorage.clear();
-        localStorage.setItem("wereqet-color-scheme", t);
+        localStorage.setItem("seleda-color-scheme", t);
       }, theme);
       const page = await ctx.newPage();
       const consoleErrs = [];
@@ -136,10 +136,10 @@ try {
         const overlaps = (a, b) =>
           a && b && a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y;
 
-        const topHud = Array.from(document.querySelectorAll(".wereqet-hud-top > *")).map(rectObj);
-        const bottomHud = rectObj(document.querySelector(".wereqet-hud-bottom"));
-        const minimap = rectObj(document.querySelector(".wereqet-minimap-wrap"));
-        const notes = Array.from(document.querySelectorAll(".wereqet-note")).map((el) => {
+        const topHud = Array.from(document.querySelectorAll(".seleda-hud-top > *")).map(rectObj);
+        const bottomHud = rectObj(document.querySelector(".seleda-hud-bottom"));
+        const minimap = rectObj(document.querySelector(".seleda-minimap-wrap"));
+        const notes = Array.from(document.querySelectorAll(".seleda-note")).map((el) => {
           const r = rectObj(el);
           return {
             id: el.getAttribute("data-note-id"),
@@ -150,9 +150,9 @@ try {
             occludedByMinimap: overlaps(r, minimap),
           };
         });
-        const airZ = Number(getComputedStyle(document.querySelector(".wereqet-air-canvas")).zIndex);
-        const worldZ = Number(getComputedStyle(document.querySelector(".wereqet-world")).zIndex);
-        const inkZ = Number(getComputedStyle(document.querySelector(".wereqet-ink-canvas")).zIndex);
+        const airZ = Number(getComputedStyle(document.querySelector(".seleda-air-canvas")).zIndex);
+        const worldZ = Number(getComputedStyle(document.querySelector(".seleda-world")).zIndex);
+        const inkZ = Number(getComputedStyle(document.querySelector(".seleda-ink-canvas")).zIndex);
         return {
           viewport: { vw, vh },
           themeAttr: document.documentElement.dataset.theme,
@@ -196,7 +196,7 @@ try {
         await page.locator('[data-note-id="n_cluster_peel"]').click();
         await page.waitForTimeout(200);
         const mobileTb = await page.evaluate(() => {
-          const tb = document.querySelector(".wereqet-note-toolbar");
+          const tb = document.querySelector(".seleda-note-toolbar");
           if (!tb) return null;
           const r = tb.getBoundingClientRect();
           return {
@@ -226,7 +226,7 @@ try {
     });
     await ctx.addInitScript(() => {
       localStorage.clear();
-      localStorage.setItem("wereqet-color-scheme", "light");
+      localStorage.setItem("seleda-color-scheme", "light");
     });
     const page = await ctx.newPage();
     const errs = [];
@@ -258,8 +258,8 @@ try {
     await page.locator('[data-note-id="n_cluster_peel"]').click();
     await page.waitForTimeout(150);
     const deskTb = await page.evaluate(() => {
-      const tb = document.querySelector(".wereqet-note-toolbar");
-      const layer = document.querySelector(".wereqet-note-toolbar-layer");
+      const tb = document.querySelector(".seleda-note-toolbar");
+      const layer = document.querySelector(".seleda-note-toolbar-layer");
       if (!tb || !layer) return null;
       const r = tb.getBoundingClientRect();
       return {
@@ -282,7 +282,7 @@ try {
     await page.waitForTimeout(450);
 
     const tplCheck = await page.evaluate(() => {
-      const notes = Array.from(document.querySelectorAll(".wereqet-note"));
+      const notes = Array.from(document.querySelectorAll(".seleda-note"));
       const diag = notes.find((n) => n.getAttribute("data-has-diagram") === "true");
       const dr = diag?.getBoundingClientRect();
       const overlaps = notes
@@ -292,13 +292,13 @@ try {
           return dr && dr.left < r.right && dr.right > r.left && dr.top < r.bottom && dr.bottom > r.top;
         })
         .map((n) => n.getAttribute("data-note-id"));
-      const peleEl = diag?.querySelector(".wereqet-pele-diagram");
+      const peleEl = diag?.querySelector(".seleda-pele-diagram");
       const peleBg = peleEl ? getComputedStyle(peleEl).getPropertyValue("--pele-bg").trim() : null;
       return {
         diagId: diag?.getAttribute("data-note-id"),
         overlaps,
         peleBg,
-        hasLivePreview: Boolean(diag?.querySelector(".wereqet-pele-live-preview svg")),
+        hasLivePreview: Boolean(diag?.querySelector(".seleda-pele-live-preview svg")),
       };
     });
     results.flows.templateSpawn = tplCheck;
@@ -307,11 +307,11 @@ try {
     assert.equal(tplCheck.hasLivePreview, true, "Expected live stacked Pele SVG preview while editing");
 
     // Live edit flowchart and verify SVG updates synchronously
-    const ta = page.locator("textarea.wereqet-note-textarea");
+    const ta = page.locator("textarea.seleda-note-textarea");
     const curVal = await ta.inputValue();
     await ta.fill(curVal.replace("Flick[Flick Free]", "Flick[Flick Free]\n  Group --> Ship[Done]"));
     await page.waitForTimeout(150);
-    const hasDoneNode = await page.locator(".wereqet-pele-live-preview svg").textContent();
+    const hasDoneNode = await page.locator(".seleda-pele-live-preview svg").textContent();
     assert.match(hasDoneNode || "", /Done/, "Live Pele preview did not update with new node");
 
     await page.keyboard.press("Escape");
@@ -319,7 +319,7 @@ try {
 
     // Ensure spawned template did NOT accidentally overlap-cluster
     const diagCluster = await page.evaluate((id) => {
-      const s = JSON.parse(localStorage.getItem("wereqet-boards-v1") || "{}");
+      const s = JSON.parse(localStorage.getItem("seleda-boards-v1") || "{}");
       const b = s.boards?.find((x) => x.id === s.activeBoardId);
       const n = b?.notes?.find((x) => x.id === id);
       return n?.clusterId ?? null;
@@ -332,7 +332,7 @@ try {
     await diagCard.click();
     await page.waitForTimeout(120);
     const beforeWidth = (await diagCard.boundingBox()).width;
-    const resizeHandle = diagCard.locator(".wereqet-resize-handle");
+    const resizeHandle = diagCard.locator(".seleda-resize-handle");
     await resizeHandle.focus();
     await page.keyboard.press("Shift+ArrowRight");
     await page.waitForTimeout(150);
@@ -341,7 +341,7 @@ try {
     assert.ok(afterKbWidth >= beforeWidth + 40, `Keyboard resize failed: ${beforeWidth} -> ${afterKbWidth}`);
 
     // 3e. Elastic ink connector via drag + midpoint pill label
-    const portBox = await diagCard.locator(".wereqet-connect-handle").boundingBox();
+    const portBox = await diagCard.locator(".seleda-connect-handle").boundingBox();
     const targetBox = await page.locator('[data-note-id="n_cluster_peel"]').boundingBox();
     assert.ok(portBox && targetBox);
     await page.mouse.move(portBox.x + portBox.width / 2, portBox.y + portBox.height / 2);
@@ -349,17 +349,17 @@ try {
     await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height / 2, { steps: 10 });
     await page.mouse.up();
     await page.waitForTimeout(200);
-    await page.locator(".wereqet-connector-input").fill("flows into");
+    await page.locator(".seleda-connector-input").fill("flows into");
     await page.keyboard.press("Enter");
     await page.waitForTimeout(150);
-    const pillText = await page.locator(".wereqet-connector-pill").first().textContent();
+    const pillText = await page.locator(".seleda-connector-pill").first().textContent();
     results.flows.connectorLabel = pillText;
     assert.equal(pillText?.trim(), "flows into");
 
     // 3f. Fit view (0) then test Collapsible paper stack (fold & unfold)
     await page.keyboard.press("0");
     await page.waitForTimeout(250);
-    await page.locator(".wereqet-cluster-fold-btn").first().click();
+    await page.locator(".seleda-cluster-fold-btn").first().click();
     await page.waitForTimeout(200);
     const folded = await page.evaluate(() => ({
       leads: document.querySelectorAll('[data-stack-lead="true"]').length,
@@ -367,7 +367,7 @@ try {
     }));
     assert.equal(folded.leads, 1);
     assert.ok(folded.hidden >= 1);
-    await page.locator(".wereqet-stack-badge").first().click();
+    await page.locator(".seleda-stack-badge").first().click();
     await page.waitForTimeout(200);
     const unfolded = await page.evaluate(() => document.querySelectorAll('[data-hidden-stack="true"]').length);
     assert.equal(unfolded, 0);
@@ -385,7 +385,7 @@ try {
     await page.waitForTimeout(200);
 
     const inkPixelsOverNote = await page.evaluate((box) => {
-      const c = document.querySelector(".wereqet-ink-canvas");
+      const c = document.querySelector(".seleda-ink-canvas");
       if (!c) return 0;
       const ctx = c.getContext("2d");
       const dpr = c.width / c.clientWidth;
@@ -426,7 +426,7 @@ try {
     await page.waitForTimeout(300);
 
     // 3j. Minimap pan & toggle
-    const mapBox = await page.locator(".wereqet-minimap-canvas").boundingBox();
+    const mapBox = await page.locator(".seleda-minimap-canvas").boundingBox();
     assert.ok(mapBox);
     await page.mouse.click(mapBox.x + mapBox.width * 0.3, mapBox.y + mapBox.height * 0.3);
     await page.waitForTimeout(150);
@@ -483,13 +483,13 @@ try {
     await page.waitForTimeout(500);
 
     const secCheck = await page.evaluate(() => {
-      const svgs = Array.from(document.querySelectorAll(".wereqet-pele-diagram svg"));
+      const svgs = Array.from(document.querySelectorAll(".seleda-pele-diagram svg"));
       const html = svgs.map((s) => s.outerHTML).join("\n");
       return {
         svgCount: svgs.length,
-        anchorCount: document.querySelectorAll(".wereqet-pele-diagram a").length,
-        scriptCount: document.querySelectorAll(".wereqet-pele-diagram script").length,
-        foreignObjectCount: document.querySelectorAll(".wereqet-pele-diagram foreignObject").length,
+        anchorCount: document.querySelectorAll(".seleda-pele-diagram a").length,
+        scriptCount: document.querySelectorAll(".seleda-pele-diagram script").length,
+        foreignObjectCount: document.querySelectorAll(".seleda-pele-diagram foreignObject").length,
         containsEvilUrl: html.includes("evil.test"),
       };
     });
@@ -573,7 +573,7 @@ try {
         strokes,
       };
       localStorage.setItem(
-        "wereqet-boards-v1",
+        "seleda-boards-v1",
         JSON.stringify({ version: 1, activeBoardId: board.id, boards: [board] }),
       );
     });
@@ -668,8 +668,8 @@ try {
       frameStats,
       stressIdleRaf,
       inpClickMs,
-      renderedDiagrams: await page.locator(".wereqet-pele-diagram svg").count(),
-      renderedNotes: await page.locator(".wereqet-note").count(),
+      renderedDiagrams: await page.locator(".seleda-pele-diagram svg").count(),
+      renderedNotes: await page.locator(".seleda-note").count(),
     };
     assert.equal(results.stressPerf.renderedNotes, 100);
     assert.equal(results.stressPerf.renderedDiagrams, 15);

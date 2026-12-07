@@ -83,7 +83,7 @@ test("share URL round-trip preserves zOrder, cluster labels, and avoids stacking
     ],
   };
 
-  const { url, tooLong } = await encodeBoardToShareUrl(board, "https://wereqet.app/");
+  const { url, tooLong } = await encodeBoardToShareUrl(board, "https://seleda.app/");
   assert.equal(tooLong, false);
   const hash = url.slice(url.indexOf("#"));
   const decoded = await decodeBoardFromHash(hash);
@@ -96,7 +96,7 @@ test("share URL round-trip preserves zOrder, cluster labels, and avoids stacking
   assert.equal(decoded.notes[1].pinned, true);
 
   // Re-sharing a shared board must not append (Shared) twice
-  const { url: url2 } = await encodeBoardToShareUrl(decoded, "https://wereqet.app/");
+  const { url: url2 } = await encodeBoardToShareUrl(decoded, "https://seleda.app/");
   const decoded2 = await decodeBoardFromHash(url2.slice(url2.indexOf("#")));
   assert.equal(decoded2?.name, "Studio Desk (Shared)");
 
@@ -151,7 +151,7 @@ test("formatBoardMarkdown groups clusters and keeps checklists intact", () => {
 });
 
 test("sanitizeFilenameSegment preserves Amharic text while removing unsafe characters", () => {
-  assert.equal(sanitizeFilenameSegment("ወረቀት / ማስታወሻ"), "ወረቀት-ማስታወሻ");
+  assert.equal(sanitizeFilenameSegment("ሰሌዳ / ማስታወሻ"), "ሰሌዳ-ማስታወሻ");
   assert.equal(sanitizeFilenameSegment("///"), "board");
 });
 
@@ -215,7 +215,7 @@ test("v2 share URL round-trip preserves connectors, ink strokes, custom widths, 
     ],
   };
 
-  const { url } = await encodeBoardToShareUrl(board, "https://wereqet.app/");
+  const { url } = await encodeBoardToShareUrl(board, "https://seleda.app/");
   const decoded = await decodeBoardFromHash(url.slice(url.indexOf("#")));
   assert.ok(decoded);
   assert.equal(decoded.notes[0].width, 420);

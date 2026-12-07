@@ -5,8 +5,8 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@ui-sdk/react/toolbar";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import { DESK_TEMPLATES, type TemplateId } from "../lib/wereqet/templates";
-import { INK_COLORS, type Board, type InkColor } from "../lib/wereqet/types";
+import { DESK_TEMPLATES, type TemplateId } from "../lib/seleda/templates";
+import { INK_COLORS, type Board, type InkColor } from "../lib/seleda/types";
 import { BoardSwitcher } from "./board-switcher";
 import { BrandMark, Icon } from "./icons";
 
@@ -62,9 +62,9 @@ function HudTooltip({
   return (
     <Tooltip delay={350}>
       <TooltipTrigger render={children} />
-      <TooltipContent className="wereqet-tooltip" side={side} sideOffset={8}>
+      <TooltipContent className="seleda-tooltip" side={side} sideOffset={8}>
         <span>{label}</span>
-        {shortcut ? <TooltipShortcut className="wereqet-tooltip-shortcut" shortcut={shortcut} /> : null}
+        {shortcut ? <TooltipShortcut className="seleda-tooltip-shortcut" shortcut={shortcut} /> : null}
       </TooltipContent>
     </Tooltip>
   );
@@ -109,17 +109,17 @@ export function HudBar({
 
   return (
     <>
-      <header className="wereqet-hud-top">
-        <div className="wereqet-hud-pill">
-          <h1 className="wereqet-brand">
+      <header className="seleda-hud-top">
+        <div className="seleda-hud-pill">
+          <h1 className="seleda-brand">
             <BrandMark />
-            <span className="wereqet-brand-text">Wereqet</span>
-            <span className="wereqet-brand-am" lang="am">
-              ወረቀት
+            <span className="seleda-brand-text">Seleda</span>
+            <span className="seleda-brand-am" lang="am">
+              ሰሌዳ
             </span>
           </h1>
 
-          <span className="wereqet-hud-sep" aria-hidden="true" />
+          <span className="seleda-hud-sep" aria-hidden="true" />
 
           <BoardSwitcher
             boards={boards}
@@ -134,7 +134,7 @@ export function HudBar({
           />
         </div>
 
-        <div className="wereqet-hud-pill">
+        <div className="seleda-hud-pill">
           <input
             ref={fileInputRef}
             type="file"
@@ -154,7 +154,7 @@ export function HudBar({
           <HudTooltip label="Jump to note" shortcut="Mod+K">
             <button
               type="button"
-              className="wereqet-hud-btn wereqet-hud-btn-icon"
+              className="seleda-hud-btn seleda-hud-btn-icon"
               aria-label="Search and jump to note"
               onClick={onOpenSearch}
             >
@@ -163,42 +163,42 @@ export function HudBar({
           </HudTooltip>
 
           <Menu>
-            <MenuTrigger className="wereqet-hud-btn" aria-label="Share and export board">
+            <MenuTrigger className="seleda-hud-btn" aria-label="Share and export board">
               <Icon name="share" />
-              <span className="wereqet-btn-label-sm">Share</span>
+              <span className="seleda-btn-label-sm">Share</span>
             </MenuTrigger>
 
-            <MenuContent className="wereqet-menu" side="bottom" align="end" sideOffset={8}>
-              <MenuItem className="wereqet-menu-item" onSelect={onShareLink}>
+            <MenuContent className="seleda-menu" side="bottom" align="end" sideOffset={8}>
+              <MenuItem className="seleda-menu-item" onSelect={onShareLink}>
                 <span>Copy share link</span>
-                <span className="wereqet-mono-tag">URL</span>
+                <span className="seleda-mono-tag">URL</span>
               </MenuItem>
-              <MenuItem className="wereqet-menu-item" onSelect={onExportPng}>
+              <MenuItem className="seleda-menu-item" onSelect={onExportPng}>
                 <span>Export PNG snapshot</span>
-                <span className="wereqet-mono-tag">PNG</span>
+                <span className="seleda-mono-tag">PNG</span>
               </MenuItem>
-              <MenuItem className="wereqet-menu-item" onSelect={onExportMarkdown}>
+              <MenuItem className="seleda-menu-item" onSelect={onExportMarkdown}>
                 <span>Export Markdown</span>
-                <span className="wereqet-mono-tag">.md</span>
+                <span className="seleda-mono-tag">.md</span>
               </MenuItem>
-              <MenuSeparator className="wereqet-menu-sep" />
-              <MenuItem className="wereqet-menu-item" onSelect={onExportJson}>
+              <MenuSeparator className="seleda-menu-sep" />
+              <MenuItem className="seleda-menu-item" onSelect={onExportJson}>
                 <span>Export board JSON</span>
-                <span className="wereqet-mono-tag">.json</span>
+                <span className="seleda-mono-tag">.json</span>
               </MenuItem>
-              <MenuItem className="wereqet-menu-item" onSelect={onExportWorkspaceBackup}>
+              <MenuItem className="seleda-menu-item" onSelect={onExportWorkspaceBackup}>
                 <span>Backup all boards</span>
-                <span className="wereqet-mono-tag">{boards.length}</span>
+                <span className="seleda-mono-tag">{boards.length}</span>
               </MenuItem>
             </MenuContent>
           </Menu>
 
-          <span className="wereqet-hud-sep" aria-hidden="true" />
+          <span className="seleda-hud-sep" aria-hidden="true" />
 
           <HudTooltip label="Daylight / Night lamp" shortcut="D">
             <button
               type="button"
-              className="wereqet-hud-btn wereqet-hud-btn-icon"
+              className="seleda-hud-btn seleda-hud-btn-icon"
               onClick={onToggleTheme}
             >
               <span className="theme-icon-to-dark">
@@ -215,7 +215,7 @@ export function HudBar({
           <HudTooltip label={muted ? "Sound muted" : "Paper & magnet sound"} shortcut="M">
             <button
               type="button"
-              className="wereqet-hud-btn wereqet-hud-btn-icon"
+              className="seleda-hud-btn seleda-hud-btn-icon"
               aria-label="Paper and magnet sound"
               aria-pressed={!muted}
               onClick={onToggleMute}
@@ -227,7 +227,7 @@ export function HudBar({
           <HudTooltip label="Desk guide & shortcuts" shortcut="?">
             <button
               type="button"
-              className="wereqet-hud-btn wereqet-hud-btn-icon"
+              className="seleda-hud-btn seleda-hud-btn-icon"
               aria-label="Keyboard shortcuts and desk guide"
               onClick={onOpenShortcuts}
             >
@@ -237,14 +237,14 @@ export function HudBar({
         </div>
       </header>
 
-      <nav className="wereqet-hud-bottom" aria-label="Desk controls">
+      <nav className="seleda-hud-bottom" aria-label="Desk controls">
         {inkMode !== "off" ? (
-          <div className="wereqet-hud-pill" role="toolbar" aria-label="Ink pen controls">
+          <div className="seleda-hud-pill" role="toolbar" aria-label="Ink pen controls">
             {INK_COLORS.map((c) => (
               <button
                 key={c.id}
                 type="button"
-                className="wereqet-swatch"
+                className="seleda-swatch"
                 aria-label={c.label}
                 aria-pressed={inkMode === "pen" && inkColor === c.id}
                 onClick={() => {
@@ -253,18 +253,18 @@ export function HudBar({
                 }}
               >
                 <span
-                  className="wereqet-swatch-dot"
+                  className="seleda-swatch-dot"
                   style={{ backgroundColor: c.dayStroke }}
                   aria-hidden="true"
                 />
               </button>
             ))}
 
-            <span className="wereqet-hud-sep" aria-hidden="true" />
+            <span className="seleda-hud-sep" aria-hidden="true" />
 
             <button
               type="button"
-              className="wereqet-hud-btn wereqet-hud-btn-sm"
+              className="seleda-hud-btn seleda-hud-btn-sm"
               aria-pressed={inkMode === "eraser"}
               onClick={() => onSetInkMode(inkMode === "eraser" ? "pen" : "eraser")}
             >
@@ -274,7 +274,7 @@ export function HudBar({
             {strokeCount > 0 ? (
               <button
                 type="button"
-                className="wereqet-hud-btn wereqet-hud-btn-sm wereqet-hud-btn-danger"
+                className="seleda-hud-btn seleda-hud-btn-sm seleda-hud-btn-danger"
                 onClick={onClearInk}
               >
                 Clear
@@ -283,7 +283,7 @@ export function HudBar({
 
             <button
               type="button"
-              className="wereqet-hud-btn wereqet-hud-btn-sm"
+              className="seleda-hud-btn seleda-hud-btn-sm"
               onClick={() => onSetInkMode("off")}
             >
               Done
@@ -291,11 +291,11 @@ export function HudBar({
           </div>
         ) : null}
 
-        <Toolbar className="wereqet-hud-pill" aria-label="Desk actions" orientation="horizontal">
+        <Toolbar className="seleda-hud-pill" aria-label="Desk actions" orientation="horizontal">
           {!readOnly ? (
             <>
               <HudTooltip label="New paper note" shortcut="N" side="top">
-                <ToolbarButton className="wereqet-hud-btn wereqet-hud-btn-primary" onClick={onAddNote}>
+                <ToolbarButton className="seleda-hud-btn seleda-hud-btn-primary" onClick={onAddNote}>
                   <Icon name="plus" size={14} strokeWidth={2.3} />
                   <span>Note</span>
                 </ToolbarButton>
@@ -303,62 +303,62 @@ export function HudBar({
 
               <Menu>
                 <MenuTrigger
-                  className="wereqet-hud-btn"
+                  className="seleda-hud-btn"
                   aria-label="Templates: insert diagram or note"
                 >
                   <Icon name="diagram" />
-                  <span className="wereqet-btn-label-sm">Templates</span>
+                  <span className="seleda-btn-label-sm">Templates</span>
                 </MenuTrigger>
 
-                <MenuContent className="wereqet-menu" side="top" align="center" sideOffset={10}>
+                <MenuContent className="seleda-menu" side="top" align="center" sideOffset={10}>
                   {DESK_TEMPLATES.map((tpl) => (
                     <MenuItem
                       key={tpl.id}
-                      className="wereqet-menu-item"
+                      className="seleda-menu-item"
                       onSelect={() => onInsertTemplate(tpl.id)}
                     >
-                      <span className="wereqet-col">
+                      <span className="seleda-col">
                         <span>{tpl.label}</span>
-                        <span className="wereqet-tpl-desc">{tpl.description}</span>
+                        <span className="seleda-tpl-desc">{tpl.description}</span>
                       </span>
-                      <span className="wereqet-mono-tag">{tpl.badge}</span>
+                      <span className="seleda-mono-tag">{tpl.badge}</span>
                     </MenuItem>
                   ))}
                 </MenuContent>
               </Menu>
 
-              <ToolbarSeparator className="wereqet-hud-sep" />
+              <ToolbarSeparator className="seleda-hud-sep" />
 
               <HudTooltip label="Desk ink pen" shortcut="I" side="top">
                 <Toggle
-                  className="wereqet-hud-btn"
+                  className="seleda-hud-btn"
                   pressed={inkMode !== "off"}
                   onPressedChange={(next) => onSetInkMode(next ? "pen" : "off")}
                   aria-label="Desk ink pen"
                 >
                   <Icon name="pen" />
-                  <span className="wereqet-btn-label-sm">Ink</span>
+                  <span className="seleda-btn-label-sm">Ink</span>
                 </Toggle>
               </HudTooltip>
 
               <HudTooltip label="Group loose notes by color" shortcut="G" side="top">
                 <ToolbarButton
-                  className="wereqet-hud-btn"
+                  className="seleda-hud-btn"
                   onClick={onGroupByColor}
                   aria-label="Group loose notes by color"
                 >
                   <Icon name="group" />
-                  <span className="wereqet-btn-label-sm">Group</span>
+                  <span className="seleda-btn-label-sm">Group</span>
                 </ToolbarButton>
               </HudTooltip>
 
-              <ToolbarSeparator className="wereqet-hud-sep" />
+              <ToolbarSeparator className="seleda-hud-sep" />
             </>
           ) : null}
 
           <HudTooltip label="Zoom out" shortcut="-" side="top">
             <ToolbarButton
-              className="wereqet-hud-btn wereqet-hud-btn-icon"
+              className="seleda-hud-btn seleda-hud-btn-icon"
               aria-label="Zoom out"
               onClick={onZoomOut}
             >
@@ -368,17 +368,17 @@ export function HudBar({
 
           <HudTooltip label="Reset & fit view" shortcut="0" side="top">
             <ToolbarButton
-              className="wereqet-hud-btn wereqet-hud-btn-zoom"
+              className="seleda-hud-btn seleda-hud-btn-zoom"
               onClick={onResetView}
               aria-label={`${Math.round(zoom * 100)}% zoom — reset and fit view`}
             >
-              <span className="wereqet-mono-tag wereqet-ink-text">{Math.round(zoom * 100)}%</span>
+              <span className="seleda-mono-tag seleda-ink-text">{Math.round(zoom * 100)}%</span>
             </ToolbarButton>
           </HudTooltip>
 
           <HudTooltip label="Zoom in" shortcut="+" side="top">
             <ToolbarButton
-              className="wereqet-hud-btn wereqet-hud-btn-icon"
+              className="seleda-hud-btn seleda-hud-btn-icon"
               aria-label="Zoom in"
               onClick={onZoomIn}
             >
@@ -387,10 +387,10 @@ export function HudBar({
           </HudTooltip>
         </Toolbar>
 
-        <div className="wereqet-hint-line" aria-hidden="true">
+        <div className="seleda-hint-line" aria-hidden="true">
           Double-click desk to write · Drag edge dot to link ·{" "}
-          <kbd className="wereqet-kbd">I</kbd> ink pen ·{" "}
-          <kbd className="wereqet-kbd">G</kbd> group loose notes
+          <kbd className="seleda-kbd">I</kbd> ink pen ·{" "}
+          <kbd className="seleda-kbd">G</kbd> group loose notes
         </div>
       </nav>
     </>

@@ -1,4 +1,5 @@
-const STORAGE_KEY = "wereqet-color-scheme";
+const STORAGE_KEY = "seleda-color-scheme";
+const LEGACY_STORAGE_KEY = "wereqet-color-scheme";
 
 export type ResolvedTheme = "light" | "dark";
 export type StoredTheme = "light" | "dark" | null;
@@ -6,7 +7,8 @@ export type StoredTheme = "light" | "dark" | null;
 export function getStoredTheme(): StoredTheme {
   if (typeof window === "undefined") return null;
   try {
-    const val = window.localStorage.getItem(STORAGE_KEY);
+    const val =
+      window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_STORAGE_KEY);
     return val === "light" || val === "dark" ? val : null;
   } catch {
     return null;
@@ -54,6 +56,7 @@ export function toggleThemeScheme(): ResolvedTheme {
     nextStored = null;
     try {
       window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
     } catch {
       // Ignore storage errors in restricted contexts
     }

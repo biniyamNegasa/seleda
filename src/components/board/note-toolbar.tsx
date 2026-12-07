@@ -3,9 +3,9 @@
 import * as React from "react";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@ui-sdk/react/toolbar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import type { MarkdownFormatAction } from "../../lib/wereqet/markdown";
-import { noteHasPeleDiagram } from "../../lib/wereqet/pele";
-import { PAPER_TONES, type Note, type PaperTone } from "../../lib/wereqet/types";
+import type { MarkdownFormatAction } from "../../lib/seleda/markdown";
+import { noteHasPeleDiagram } from "../../lib/seleda/pele";
+import { PAPER_TONES, type Note, type PaperTone } from "../../lib/seleda/types";
 import { Icon } from "../icons";
 
 function NoteToolTip({
@@ -20,7 +20,7 @@ function NoteToolTip({
   return (
     <Tooltip delay={350}>
       <TooltipTrigger render={children} />
-      <TooltipContent className="wereqet-tooltip" side={side} sideOffset={6}>
+      <TooltipContent className="seleda-tooltip" side={side} sideOffset={6}>
         {label}
       </TooltipContent>
     </Tooltip>
@@ -126,14 +126,14 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
 
   return (
     <div
-      className="wereqet-note-toolbar-layer"
+      className="seleda-note-toolbar-layer"
       role="region"
       aria-label="Selected note controls"
       style={{ transform: `translate3d(${clampedLeft}px, ${clampedTop}px, 0)` }}
     >
-      <div ref={toolbarRef} className="wereqet-inline-flex">
+      <div ref={toolbarRef} className="seleda-inline-flex">
         <Toolbar
-          className="wereqet-note-toolbar"
+          className="seleda-note-toolbar"
           data-side={side}
           aria-label="Note formatting and actions"
           orientation="horizontal"
@@ -144,13 +144,13 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
           {PAPER_TONES.map((tone) => (
             <NoteToolTip key={tone.id} label={`${tone.label} paper`} side={tooltipSide}>
               <ToolbarButton
-                className="wereqet-swatch"
+                className="seleda-swatch"
                 aria-label={`${tone.label} paper`}
                 aria-pressed={note.tone === tone.id}
                 onClick={() => onChangeTone(note.id, tone.id)}
               >
                 <span
-                  className="wereqet-swatch-dot"
+                  className="seleda-swatch-dot"
                   style={{ backgroundColor: `var(--tone-${tone.id})` }}
                   aria-hidden="true"
                 />
@@ -158,11 +158,11 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
             </NoteToolTip>
           ))}
 
-          <ToolbarSeparator className="wereqet-hud-sep" />
+          <ToolbarSeparator className="seleda-hud-sep" />
 
           <NoteToolTip label={editing ? "Finish editing" : "Edit text"} side={tooltipSide}>
             <ToolbarButton
-              className="wereqet-note-tool-btn"
+              className="seleda-note-tool-btn"
               aria-label="Edit note text"
               aria-pressed={editing}
               onClick={() => (editing ? onStopEdit(note.id) : onStartEdit(note.id))}
@@ -176,7 +176,7 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
             side={tooltipSide}
           >
             <ToolbarButton
-              className="wereqet-note-tool-btn"
+              className="seleda-note-tool-btn"
               aria-label="Pin note to desk"
               aria-pressed={note.pinned}
               onClick={() => onTogglePin(note.id)}
@@ -187,7 +187,7 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
 
           <NoteToolTip label="Add checklist item" side={tooltipSide}>
             <ToolbarButton
-              className="wereqet-note-tool-btn"
+              className="seleda-note-tool-btn"
               aria-label="Add checklist item"
               onClick={() => onInsertChecklist(note.id)}
             >
@@ -197,10 +197,10 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
 
           {editing ? (
             <>
-              <ToolbarSeparator className="wereqet-hud-sep" />
+              <ToolbarSeparator className="seleda-hud-sep" />
               <NoteToolTip label="Heading (##)" side={tooltipSide}>
                 <ToolbarButton
-                  className="wereqet-note-tool-btn wereqet-md-btn"
+                  className="seleda-note-tool-btn seleda-md-btn"
                   aria-label="Toggle heading"
                   onClick={() => onFormatMarkdown(note.id, "heading")}
                 >
@@ -209,7 +209,7 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
               </NoteToolTip>
               <NoteToolTip label="Bold (Cmd/Ctrl+B)" side={tooltipSide}>
                 <ToolbarButton
-                  className="wereqet-note-tool-btn wereqet-md-btn"
+                  className="seleda-note-tool-btn seleda-md-btn"
                   aria-label="Bold text"
                   onClick={() => onFormatMarkdown(note.id, "bold")}
                 >
@@ -218,7 +218,7 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
               </NoteToolTip>
               <NoteToolTip label="Italic (Cmd/Ctrl+I)" side={tooltipSide}>
                 <ToolbarButton
-                  className="wereqet-note-tool-btn wereqet-md-btn"
+                  className="seleda-note-tool-btn seleda-md-btn"
                   aria-label="Italic text"
                   onClick={() => onFormatMarkdown(note.id, "italic")}
                 >
@@ -227,7 +227,7 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
               </NoteToolTip>
               <NoteToolTip label="Inline code (Cmd/Ctrl+E)" side={tooltipSide}>
                 <ToolbarButton
-                  className="wereqet-note-tool-btn wereqet-md-btn wereqet-md-btn-mono"
+                  className="seleda-note-tool-btn seleda-md-btn seleda-md-btn-mono"
                   aria-label="Inline code"
                   onClick={() => onFormatMarkdown(note.id, "code")}
                 >
@@ -236,7 +236,7 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
               </NoteToolTip>
               <NoteToolTip label="Bullet list" side={tooltipSide}>
                 <ToolbarButton
-                  className="wereqet-note-tool-btn wereqet-md-btn"
+                  className="seleda-note-tool-btn seleda-md-btn"
                   aria-label="Toggle bullet list"
                   onClick={() => onFormatMarkdown(note.id, "bullet")}
                 >
@@ -245,7 +245,7 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
               </NoteToolTip>
               <NoteToolTip label="Blockquote" side={tooltipSide}>
                 <ToolbarButton
-                  className="wereqet-note-tool-btn wereqet-md-btn"
+                  className="seleda-note-tool-btn seleda-md-btn"
                   aria-label="Toggle quote"
                   onClick={() => onFormatMarkdown(note.id, "quote")}
                 >
@@ -258,7 +258,7 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
           {typeof note.height === "number" ? (
             <NoteToolTip label="Reset height to auto-fit" side={tooltipSide}>
               <ToolbarButton
-                className="wereqet-note-tool-btn"
+                className="seleda-note-tool-btn"
                 aria-label="Reset note height to auto-fit"
                 onClick={() => onResetHeight(note.id)}
               >
@@ -270,7 +270,7 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
           {!isDiagramCode ? (
             <NoteToolTip label="Insert Pele diagram" side={tooltipSide}>
               <ToolbarButton
-                className="wereqet-note-tool-btn"
+                className="seleda-note-tool-btn"
                 aria-label="Insert Pele diagram"
                 onClick={() => onInsertDiagram(note.id)}
               >
@@ -282,7 +282,7 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
           {isClustered ? (
             <NoteToolTip label="Peel free (E or Alt+drag)" side={tooltipSide}>
               <ToolbarButton
-                className="wereqet-note-tool-btn"
+                className="seleda-note-tool-btn"
                 aria-label="Peel note from cluster"
                 onClick={() => onPeel(note.id)}
               >
@@ -293,7 +293,7 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
 
           <NoteToolTip label="Duplicate note" side={tooltipSide}>
             <ToolbarButton
-              className="wereqet-note-tool-btn"
+              className="seleda-note-tool-btn"
               aria-label="Duplicate note"
               onClick={() => onDuplicate(note.id)}
             >
@@ -303,7 +303,7 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
 
           <NoteToolTip label="Delete note" side={tooltipSide}>
             <ToolbarButton
-              className="wereqet-note-tool-btn"
+              className="seleda-note-tool-btn"
               data-danger="true"
               aria-label="Delete note"
               onClick={() => onDelete(note.id)}

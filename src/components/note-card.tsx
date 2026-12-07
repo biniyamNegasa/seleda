@@ -9,14 +9,14 @@ import {
   parseMarkdownBlocks,
   stripInlineMarkdown,
   type MarkdownFormatAction,
-} from "../lib/wereqet/markdown";
+} from "../lib/seleda/markdown";
 import {
   isPeleLoaded,
   parseNoteSegments,
   preloadPele,
   renderPeleDiagram,
-} from "../lib/wereqet/pele";
-import { getAssetObjectUrl, getCachedAssetUrl } from "../lib/wereqet/storage/assets";
+} from "../lib/seleda/pele";
+import { getAssetObjectUrl, getCachedAssetUrl } from "../lib/seleda/storage/assets";
 import {
   NOTE_MAX_HEIGHT,
   NOTE_MAX_WIDTH,
@@ -24,7 +24,7 @@ import {
   NOTE_MIN_WIDTH,
   type Note,
   type NoteImage,
-} from "../lib/wereqet/types";
+} from "../lib/seleda/types";
 
 interface NoteCardProps {
   note: Note;
@@ -69,7 +69,7 @@ function renderInlineMarkdown(text: string): React.ReactNode {
     switch (tok.kind) {
       case "code":
         return (
-          <code key={idx} className="wereqet-md-code">
+          <code key={idx} className="seleda-md-code">
             {tok.text}
           </code>
         );
@@ -80,7 +80,7 @@ function renderInlineMarkdown(text: string): React.ReactNode {
             href={tok.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="wereqet-note-link"
+            className="seleda-note-link"
             onPointerDown={(e) => e.stopPropagation()}
             onDoubleClick={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
@@ -100,13 +100,13 @@ function renderInlineMarkdown(text: string): React.ReactNode {
         return <em key={idx}>{tok.text}</em>;
       case "strike":
         return (
-          <del key={idx} className="wereqet-md-strike">
+          <del key={idx} className="seleda-md-strike">
             {tok.text}
           </del>
         );
       case "highlight":
         return (
-          <mark key={idx} className="wereqet-md-mark">
+          <mark key={idx} className="seleda-md-mark">
             {tok.text}
           </mark>
         );
@@ -127,17 +127,17 @@ function renderMarkdownTextBlock(
     switch (block.kind) {
       case "heading":
         return (
-          <div key={block.lineIndex} className={`wereqet-md-h${block.level}`}>
+          <div key={block.lineIndex} className={`seleda-md-h${block.level}`}>
             {renderInlineMarkdown(block.text)}
           </div>
         );
       case "hr":
-        return <hr key={block.lineIndex} className="wereqet-md-hr" />;
+        return <hr key={block.lineIndex} className="seleda-md-hr" />;
       case "code-block":
         return (
           <pre
             key={block.lineIndex}
-            className="wereqet-md-pre"
+            className="seleda-md-pre"
             onPointerDown={(e) => e.stopPropagation()}
           >
             <code>{block.code || "\u00A0"}</code>
@@ -145,7 +145,7 @@ function renderMarkdownTextBlock(
         );
       case "quote":
         return (
-          <div key={block.lineIndex} className="wereqet-md-quote">
+          <div key={block.lineIndex} className="seleda-md-quote">
             {block.text ? renderInlineMarkdown(block.text) : "\u00A0"}
           </div>
         );
@@ -155,7 +155,7 @@ function renderMarkdownTextBlock(
         return (
           <div
             key={block.lineIndex}
-            className="wereqet-check-row"
+            className="seleda-check-row"
             style={block.indent > 0 ? { paddingLeft: `${block.indent * 16}px` } : undefined}
             onPointerDown={(e) => e.stopPropagation()}
             onDoubleClick={(e) => e.stopPropagation()}
@@ -163,14 +163,14 @@ function renderMarkdownTextBlock(
             <input
               id={checkId}
               type="checkbox"
-              className="wereqet-check-box"
+              className="seleda-check-box"
               checked={block.checked}
               onChange={() => onToggleCheckbox(block.lineIndex)}
               aria-label={stripInlineMarkdown(label) || `Checklist item ${block.lineIndex + 1}`}
             />
             <label
               htmlFor={checkId}
-              className="wereqet-check-text"
+              className="seleda-check-text"
               data-checked={block.checked ? "true" : "false"}
               onClick={(e) => e.stopPropagation()}
             >
@@ -183,31 +183,31 @@ function renderMarkdownTextBlock(
         return (
           <div
             key={block.lineIndex}
-            className="wereqet-md-list-row"
+            className="seleda-md-list-row"
             style={block.indent > 0 ? { paddingLeft: `${block.indent * 16}px` } : undefined}
           >
-            <span className="wereqet-md-bullet" aria-hidden="true">
+            <span className="seleda-md-bullet" aria-hidden="true">
               •
             </span>
-            <span className="wereqet-md-list-text">{renderInlineMarkdown(block.text)}</span>
+            <span className="seleda-md-list-text">{renderInlineMarkdown(block.text)}</span>
           </div>
         );
       case "ordered":
         return (
           <div
             key={block.lineIndex}
-            className="wereqet-md-list-row"
+            className="seleda-md-list-row"
             style={block.indent > 0 ? { paddingLeft: `${block.indent * 16}px` } : undefined}
           >
-            <span className="wereqet-md-num" aria-hidden="true">
+            <span className="seleda-md-num" aria-hidden="true">
               {block.marker}
             </span>
-            <span className="wereqet-md-list-text">{renderInlineMarkdown(block.text)}</span>
+            <span className="seleda-md-list-text">{renderInlineMarkdown(block.text)}</span>
           </div>
         );
       case "blank":
         return (
-          <div key={block.lineIndex} className="wereqet-md-blank">
+          <div key={block.lineIndex} className="seleda-md-blank">
             {"\u00A0"}
           </div>
         );
@@ -260,7 +260,7 @@ const PeleDiagramBlock = React.memo(function PeleDiagramBlock({
 
   if (!rendered || (!rendered.ok && rendered.pending)) {
     return (
-      <div className="wereqet-pele-loading" role="status">
+      <div className="seleda-pele-loading" role="status">
         Loading diagram…
       </div>
     );
@@ -268,7 +268,7 @@ const PeleDiagramBlock = React.memo(function PeleDiagramBlock({
 
   if (!rendered.ok) {
     return (
-      <div className="wereqet-pele-error" role="status">
+      <div className="seleda-pele-error" role="status">
         Diagram syntax: {rendered.error}
       </div>
     );
@@ -276,7 +276,7 @@ const PeleDiagramBlock = React.memo(function PeleDiagramBlock({
 
   return (
     <div
-      className="wereqet-pele-diagram"
+      className="seleda-pele-diagram"
       role="img"
       aria-label={`${rendered.type} diagram`}
       dangerouslySetInnerHTML={{ __html: rendered.svg }}
@@ -313,18 +313,18 @@ const NoteImageFrame = React.memo(function NoteImageFrame({ image }: { image: No
   const aspectRatio = `${Math.max(1, image.width)} / ${Math.max(1, image.height)}`;
 
   return (
-    <figure className="wereqet-note-photo" style={{ aspectRatio }}>
+    <figure className="seleda-note-photo" style={{ aspectRatio }}>
       {url ? (
         <img
           src={url}
           alt={image.alt || "Attached paper note image"}
-          className="wereqet-note-photo-img"
+          className="seleda-note-photo-img"
           draggable={false}
           decoding="async"
         />
       ) : (
         <div
-          className="wereqet-note-photo-fallback"
+          className="seleda-note-photo-fallback"
           role="img"
           aria-label={image.alt || "Local image"}
         >
@@ -553,7 +553,7 @@ export const NoteCard = React.memo(function NoteCard({
   return (
     <article
       ref={setRef}
-      className="wereqet-note"
+      className="seleda-note"
       style={{
         width: `${note.width}px`,
         ...(hasFixedHeight ? { height: `${note.height}px` } : {}),
@@ -602,12 +602,12 @@ export const NoteCard = React.memo(function NoteCard({
       }}
       onKeyDown={handleArticleKeyDown}
     >
-      {note.pinned ? <span className="wereqet-pinhead" aria-hidden="true" /> : null}
+      {note.pinned ? <span className="seleda-pinhead" aria-hidden="true" /> : null}
 
       {!readOnly && !editing && !dragging && !hiddenInStack ? (
         <button
           type="button"
-          className="wereqet-connect-handle"
+          className="seleda-connect-handle"
           aria-label={
             pendingConnectFromId === note.id
               ? "Cancel linking from this note"
@@ -630,7 +630,7 @@ export const NoteCard = React.memo(function NoteCard({
       {!readOnly && !dragging && !hiddenInStack ? (
         <>
           <div
-            className="wereqet-resize-handle"
+            className="seleda-resize-handle"
             role="separator"
             tabIndex={0}
             aria-orientation="vertical"
@@ -658,7 +658,7 @@ export const NoteCard = React.memo(function NoteCard({
           />
 
           <div
-            className="wereqet-resize-handle-bottom"
+            className="seleda-resize-handle-bottom"
             role="separator"
             tabIndex={0}
             aria-orientation="horizontal"
@@ -694,7 +694,7 @@ export const NoteCard = React.memo(function NoteCard({
           />
 
           <div
-            className="wereqet-resize-handle-corner"
+            className="seleda-resize-handle-corner"
             aria-hidden="true"
             title={
               hasFixedHeight
@@ -714,11 +714,11 @@ export const NoteCard = React.memo(function NoteCard({
       ) : null}
 
       {editing && !readOnly ? (
-        <div className="wereqet-note-editor wereqet-note-scroll">
+        <div className="seleda-note-editor seleda-note-scroll">
           {note.image ? <NoteImageFrame image={note.image} /> : null}
           {diagramBlocks.length > 0 ? (
             <div
-              className="wereqet-pele-live-preview"
+              className="seleda-pele-live-preview"
               onPointerDown={(e) => e.stopPropagation()}
             >
               {diagramBlocks.map((seg) => (
@@ -734,7 +734,7 @@ export const NoteCard = React.memo(function NoteCard({
 
           <textarea
             ref={textareaRef}
-            className="wereqet-note-textarea"
+            className="seleda-note-textarea"
             data-code={hasDiagram ? "true" : "false"}
             value={note.text}
             aria-label="Edit paper note text"
@@ -746,11 +746,11 @@ export const NoteCard = React.memo(function NoteCard({
           />
         </div>
       ) : (
-        <div className="wereqet-note-body wereqet-note-scroll">
+        <div className="seleda-note-body seleda-note-scroll">
           {note.image ? <NoteImageFrame image={note.image} /> : null}
           {!note.text.trim() ? (
             note.image ? null : (
-              <span className="wereqet-note-placeholder">Write a thought...</span>
+              <span className="seleda-note-placeholder">Write a thought...</span>
             )
           ) : (
             segments.map((seg, idx) =>
@@ -771,7 +771,7 @@ export const NoteCard = React.memo(function NoteCard({
           {collapsedStackCount > 1 && note.clusterId && onExpandStack ? (
             <button
               type="button"
-              className="wereqet-stack-badge"
+              className="seleda-stack-badge"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
@@ -784,7 +784,7 @@ export const NoteCard = React.memo(function NoteCard({
           ) : null}
 
           {note.flickCue ? (
-            <div className="wereqet-flick-cue" aria-hidden="true">
+            <div className="seleda-flick-cue" aria-hidden="true">
               <span>Flick &amp; release</span>
               <span>→</span>
             </div>

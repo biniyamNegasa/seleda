@@ -3,13 +3,13 @@ impeccable:product-schema: 1
 platform: web
 ---
 
-# Wereqet (ወረቀት)
+# Seleda (ሰሌዳ)
 
-> *Wereqet* (ወረቀት) means *paper* in Amharic.
+> *Seleda* (ሰሌዳ) means *board* in Amharic.
 
 ## Core Identity
 
-**Wereqet** is a local-first, infinite spatial thinking board where lightweight paper notes glide through the air when flicked and magnetically snap together into organic clusters.
+**Seleda** is a local-first, infinite spatial thinking board where lightweight paper notes glide through the air when flicked and magnetically snap together into organic clusters.
 
 It sits at the intersection of a real spatial thinking tool (fast capture, live Pele SVG diagrams, elastic ink connectors, freehand desk ink, zero login, infinite pan & zoom) and tactile physical craft (aerodynamic paper lift & banking tilt, soft directional cast shadows, magnetic edge-snap & overlap-stacking clusters, collapsible paper stacks, and procedural paper/magnet foley).
 

@@ -3,22 +3,22 @@
 import * as React from "react";
 import { toast } from "@ui-sdk/react/toast";
 import type { InkToolMode } from "../components/hud-bar";
-import { wereqetAudio } from "../lib/wereqet/audio";
-import { getNoteHeight } from "../lib/wereqet/board-geometry";
-import type { BoardSnapshot } from "../lib/wereqet/history";
-import { applyMarkdownFormat, type MarkdownFormatAction } from "../lib/wereqet/markdown";
-import { noteHasPeleDiagram, preloadPele } from "../lib/wereqet/pele";
-import { findCollisionFreeOrigin, type PaperPhysicsEngine, type RectBox } from "../lib/wereqet/physics";
+import { seledaAudio } from "../lib/seleda/audio";
+import { getNoteHeight } from "../lib/seleda/board-geometry";
+import type { BoardSnapshot } from "../lib/seleda/history";
+import { applyMarkdownFormat, type MarkdownFormatAction } from "../lib/seleda/markdown";
+import { noteHasPeleDiagram, preloadPele } from "../lib/seleda/pele";
+import { findCollisionFreeOrigin, type PaperPhysicsEngine, type RectBox } from "../lib/seleda/physics";
 import {
   encodeBoardToShareUrl,
   exportBoardJson,
   exportBoardMarkdown,
   exportWorkspaceBackupJson,
   ingestImageFile,
-} from "../lib/wereqet/storage";
-import { instantiateTemplate, type TemplateId } from "../lib/wereqet/templates";
-import { toggleThemeScheme, type ResolvedTheme } from "../lib/wereqet/theme";
-import { computeTidyLayout, type TidyMode } from "../lib/wereqet/tidy";
+} from "../lib/seleda/storage";
+import { instantiateTemplate, type TemplateId } from "../lib/seleda/templates";
+import { toggleThemeScheme, type ResolvedTheme } from "../lib/seleda/theme";
+import { computeTidyLayout, type TidyMode } from "../lib/seleda/tidy";
 import {
   createId,
   DIAGRAM_DEFAULT_WIDTH,
@@ -36,7 +36,7 @@ import {
   type Note,
   type PaperTone,
   type WorkspaceStore,
-} from "../lib/wereqet/types";
+} from "../lib/seleda/types";
 import { checkStarterLine } from "./use-workspace";
 
 export interface BoardActionsDeps {
@@ -117,7 +117,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
       worldY: number,
       opts?: { tone?: PaperTone; text?: string; autoEdit?: boolean },
     ): string => {
-      wereqetAudio.unlock();
+      seledaAudio.unlock();
       d().pushUndoSnapshot();
       const id = createId("n");
       const autoEdit = opts?.autoEdit ?? true;
@@ -163,7 +163,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
       const source = board.notes.find((n) => n.id === sourceNoteId);
       if (!source) return;
 
-      wereqetAudio.unlock();
+      seledaAudio.unlock();
       d().pushUndoSnapshot();
 
       const body = d().engineRef.current?.bodies.get(sourceNoteId);
@@ -234,7 +234,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
           for (const n of createdNotes) d().engineRef.current?.tossInNote(n.id);
           d().wakeLoop();
         });
-        wereqetAudio.playSnap(0.7);
+        seledaAudio.playSnap(0.7);
         d().announce(`Split pasted text into ${createdNotes.length} paper notes`);
         toastWithUndo(`Split into ${createdNotes.length} paper notes`, board.id);
       }
@@ -248,7 +248,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
         return;
       }
 
-      wereqetAudio.unlock();
+      seledaAudio.unlock();
       d().pushUndoSnapshot();
 
       const cam = d().cameraRef.current;
@@ -295,7 +295,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
         d().engineRef.current?.tossInNote(id);
         d().wakeLoop();
       });
-      wereqetAudio.playSnap(0.7);
+      seledaAudio.playSnap(0.7);
       d().announce("Added image paper note");
       toast("Added image note");
     };
@@ -315,7 +315,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
       const placements = computeTidyLayout(targets, d().measuredHeightsRef.current, mode);
       if (placements.length === 0) return;
 
-      wereqetAudio.unlock();
+      seledaAudio.unlock();
       d().pushUndoSnapshot();
       const byId = new Map(placements.map((p) => [p.id, p]));
       d().updateActiveBoard((b) => ({
@@ -327,7 +327,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
       }));
       d().engineRef.current?.glideNotesTo(placements);
       d().wakeLoop();
-      wereqetAudio.playSnap(0.75);
+      seledaAudio.playSnap(0.75);
       d().announce(`Tidied ${targets.length} notes`);
       toastWithUndo(label, board.id);
     };
@@ -416,7 +416,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
       const conn: Connector = { id: createId("conn"), fromId, toId, color: "ink" };
       d().updateActiveBoard((b) => ({ ...b, connectors: [...(b.connectors ?? []), conn] }));
       d().setSelectedConnectorId(conn.id);
-      wereqetAudio.playSnap(0.75);
+      seledaAudio.playSnap(0.75);
       d().announce("Connected notes with elastic ink arrow");
     };
 
@@ -488,27 +488,27 @@ export function useBoardActions(deps: BoardActionsDeps) {
         mapNotes((n) => (ids.has(n.id) ? { ...n, tone } : n));
       },
       handleTogglePin: (noteId: string) => {
-        wereqetAudio.unlock();
+        seledaAudio.unlock();
         const target = d().activeBoardRef.current.notes.find((n) => n.id === noteId);
         if (!target) return;
         const nextPinned = !target.pinned;
         d().pushUndoSnapshot();
         mapNotes((n) => (n.id === noteId ? { ...n, pinned: nextPinned } : n));
-        wereqetAudio.playPin(nextPinned);
+        seledaAudio.playPin(nextPinned);
         d().announce(nextPinned ? "Note pinned" : "Note unpinned");
       },
       handleBatchTogglePin: () => {
         const ids = d().selectedIdsRef.current;
         if (ids.size === 0) return;
-        wereqetAudio.unlock();
+        seledaAudio.unlock();
         const nextPinned = d().activeBoardRef.current.notes.some((n) => ids.has(n.id) && !n.pinned);
         d().pushUndoSnapshot();
         mapNotes((n) => (ids.has(n.id) ? { ...n, pinned: nextPinned } : n));
-        wereqetAudio.playPin(nextPinned);
+        seledaAudio.playPin(nextPinned);
         toast(nextPinned ? `Pinned ${ids.size} notes` : `Unpinned ${ids.size} notes`);
       },
       handlePeel: (noteId: string) => {
-        wereqetAudio.unlock();
+        seledaAudio.unlock();
         d().pushUndoSnapshot();
         d().engineRef.current?.peelNote(noteId);
         d().wakeLoop();
@@ -555,7 +555,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
         deleteNotesById(sel.size > 1 && sel.has(noteId) ? new Set(sel) : new Set([noteId]));
       },
       handleNudge: (noteId: string, dx: number, dy: number) => {
-        wereqetAudio.unlock();
+        seledaAudio.unlock();
         d().pushUndoSnapshot();
         const sel = d().selectedIdsRef.current;
         d().engineRef.current?.nudgeNotes(
@@ -576,7 +576,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
         }));
       },
       handleToggleCollapseCluster: (clusterId: string) => {
-        wereqetAudio.unlock();
+        seledaAudio.unlock();
         d().pushUndoSnapshot();
         let nowCollapsed = false;
         d().updateActiveBoard((b) => {
@@ -584,7 +584,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
           nowCollapsed = !cur.collapsed;
           return { ...b, clusters: { ...b.clusters, [clusterId]: { ...cur, collapsed: nowCollapsed } } };
         });
-        wereqetAudio.playSnap(0.65);
+        seledaAudio.playSnap(0.65);
         d().setEditingNoteId(null);
         d().announce(nowCollapsed ? "Collapsed cluster into paper stack" : "Fanned out cluster stack");
       },
@@ -668,7 +668,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
           const targetTa =
             ta ??
             (document.querySelector(
-              `[data-note-id="${noteId}"] textarea.wereqet-note-textarea`,
+              `[data-note-id="${noteId}"] textarea.seleda-note-textarea`,
             ) as HTMLTextAreaElement | null);
           if (targetTa) {
             targetTa.focus();
@@ -697,7 +697,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
         if (templateId === "flowchart" || templateId === "sequence" || templateId === "mindmap") {
           preloadPele();
         }
-        wereqetAudio.unlock();
+        seledaAudio.unlock();
         d().pushUndoSnapshot();
         const cam = d().cameraRef.current;
         const obstacles = d().getExistingNoteRects();
@@ -735,7 +735,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
             d().wakeLoop();
           });
         }
-        wereqetAudio.playSnap(0.7);
+        seledaAudio.playSnap(0.7);
       },
       handleUpdateConnectorLabel: (connectorId: string, label: string) => {
         d().pushUndoSnapshot();
@@ -772,7 +772,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
         toastWithUndo("Cleared desk ink", board.id);
       },
       handleGroupByColor: () => {
-        wereqetAudio.unlock();
+        seledaAudio.unlock();
         const board = d().activeBoardRef.current;
         if (board.notes.length === 0) return;
         const cam = d().cameraRef.current;
@@ -801,8 +801,8 @@ export function useBoardActions(deps: BoardActionsDeps) {
         d().renderFrameToDom(true);
       },
       handleToggleMute: () => {
-        wereqetAudio.unlock();
-        const nextMuted = wereqetAudio.toggleMute();
+        seledaAudio.unlock();
+        const nextMuted = seledaAudio.toggleMute();
         d().setMuted(nextMuted);
         toast(nextMuted ? "Sound muted" : "Paper & magnet sound on");
       },
@@ -855,7 +855,7 @@ export function useBoardActions(deps: BoardActionsDeps) {
         }
       },
       handleExportPng: async () => {
-        const { exportBoardPng } = await import("../lib/wereqet/export");
+        const { exportBoardPng } = await import("../lib/seleda/export");
         const result = await exportBoardPng(
           d().getLiveActiveBoard(),
           d().measuredHeightsRef.current,

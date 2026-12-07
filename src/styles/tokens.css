@@ -122,9 +122,9 @@ button, input, textarea { font: inherit; color: inherit; }
   white-space: nowrap !important;
 }
 
-.wereqet-shrink-0 { flex-shrink: 0; }
-.wereqet-flex-1 { flex: 1; min-width: 0; }
-.wereqet-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wereqet-inline-flex { display: inline-flex; }
-.wereqet-col { display: flex; flex-direction: column; gap: 2px; }
-.wereqet-ink-text { color: var(--ink-primary); }
+.seleda-shrink-0 { flex-shrink: 0; }
+.seleda-flex-1 { flex: 1; min-width: 0; }
+.seleda-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seleda-inline-flex { display: inline-flex; }
+.seleda-col { display: flex; flex-direction: column; gap: 2px; }
+.seleda-ink-text { color: var(--ink-primary); }

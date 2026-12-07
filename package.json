@@ -1,5 +1,5 @@
 {
-  "name": "wereqet",
+  "name": "seleda",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "start": "node .farm/.output/server/index.mjs",
     "deploy": "farm deploy --vercel",
     "type-check": "tsc --noEmit",
-    "test": "node --test src/lib/wereqet/__tests__/*.test.ts",
+    "test": "node --test src/lib/seleda/__tests__/*.test.ts",
     "test:e2e": "node tests/e2e-audit.mjs"
   },
   "dependencies": {

@@ -36,7 +36,7 @@ export function createStarterBoard(options?: { freshId?: boolean }): Board {
       },
       {
         id: "n_cluster_welcome",
-        text: "Welcome to Wereqet (ወረቀት)\n- [ ] Flick a note across the desk\n- [ ] Snap or stack it onto this cluster\n- [ ] Press G to group by color",
+        text: "Welcome to Seleda (ሰሌዳ)\n- [ ] Flick a note across the desk\n- [ ] Snap or stack it onto this cluster\n- [ ] Press G to group by color",
         x: 30,
         y: -146,
         width: 252,

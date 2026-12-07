@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { toast } from "@ui-sdk/react/toast";
-import { BoardHistoryManager, type BoardSnapshot } from "../lib/wereqet/history";
-import { createBlankBoard, createStarterBoard } from "../lib/wereqet/starter";
+import { BoardHistoryManager, type BoardSnapshot } from "../lib/seleda/history";
+import { createBlankBoard, createStarterBoard } from "../lib/seleda/starter";
 import {
   decodeBoardFromHash,
   flushWorkspaceBeforeUnload,
@@ -13,13 +13,13 @@ import {
   requestPersistentStorage,
   saveWorkspaceAsync,
   subscribeWorkspaceStorage,
-} from "../lib/wereqet/storage";
+} from "../lib/seleda/storage";
 import {
   BOARD_NAME_MAX_LENGTH,
   createId,
   type Board,
   type WorkspaceStore,
-} from "../lib/wereqet/types";
+} from "../lib/seleda/types";
 
 function getNextBoardName(boards: Board[]): string {
   const used = new Set(boards.map((b) => b.name.toLowerCase()));
@@ -455,7 +455,7 @@ export function useWorkspace(options: {
         .then(async (text) => {
           const imported = parseImportedJson(text);
           if (!imported) {
-            toast("Invalid Wereqet board or backup JSON file");
+            toast("Invalid Seleda board or backup JSON file");
             return;
           }
 

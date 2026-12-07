@@ -3,8 +3,8 @@
 import * as React from "react";
 import { toast } from "@ui-sdk/react/toast";
 import type { InkToolMode } from "../components/hud-bar";
-import { detectSmartPaste } from "../lib/wereqet/smart-paste";
-import type { Camera } from "../lib/wereqet/types";
+import { detectSmartPaste } from "../lib/seleda/smart-paste";
+import type { Camera } from "../lib/seleda/types";
 import { ZOOM_STEP_FACTOR } from "./use-camera";
 
 function isTypingTarget(target: EventTarget | null): boolean {

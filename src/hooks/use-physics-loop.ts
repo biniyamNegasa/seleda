@@ -6,17 +6,17 @@ import {
   renderAirLayer,
   renderInkLayer,
   type ConnectPreview,
-} from "../lib/wereqet/air-renderer";
-import { wereqetAudio } from "../lib/wereqet/audio";
-import { getNoteHeight } from "../lib/wereqet/board-geometry";
+} from "../lib/seleda/air-renderer";
+import { seledaAudio } from "../lib/seleda/audio";
+import { getNoteHeight } from "../lib/seleda/board-geometry";
 import {
   computePaperShadow,
   formatPaperTransform,
   PaperPhysicsEngine,
   type PositionCommit,
-} from "../lib/wereqet/physics";
-import type { ResolvedTheme } from "../lib/wereqet/theme";
-import type { Board, Camera, InkStroke } from "../lib/wereqet/types";
+} from "../lib/seleda/physics";
+import type { ResolvedTheme } from "../lib/seleda/theme";
+import type { Board, Camera, InkStroke } from "../lib/seleda/types";
 import { checkStarterLine } from "./use-workspace";
 
 function applyPositionUpdates(board: Board, updates: PositionCommit[]) {
@@ -122,7 +122,7 @@ export function usePhysicsLoop(opts: {
         }));
       },
       onFlickLaunch: (noteId, speed) => {
-        wereqetAudio.playFlick(speed);
+        seledaAudio.playFlick(speed);
         updateBoardRef.current((board) => {
           const next = checkStarterLine(board, "Flick a note across the desk");
           const target = next.notes.find((n) => n.id === noteId);
@@ -132,15 +132,15 @@ export function usePhysicsLoop(opts: {
         });
       },
       onSnap: (intensity) => {
-        wereqetAudio.playSnap(intensity);
+        seledaAudio.playSnap(intensity);
         updateBoardRef.current((board) => checkStarterLine(board, "Snap or stack it onto this cluster"));
         announceRef.current("Note bonded into cluster");
       },
       onPeel: () => {
-        wereqetAudio.playPeel();
+        seledaAudio.playPeel();
         announceRef.current("Note peeled free from cluster");
       },
-      onGather: (movedCount) => wereqetAudio.playGather(movedCount),
+      onGather: (movedCount) => seledaAudio.playGather(movedCount),
     });
   }
 

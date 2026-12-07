@@ -132,7 +132,7 @@ test("custom note height and wider width clamp safely and round-trip in v2 share
     ],
   };
 
-  const { url } = await encodeBoardToShareUrl(board, "https://wereqet.test/");
+  const { url } = await encodeBoardToShareUrl(board, "https://seleda.test/");
   const decoded = await decodeBoardFromHash(url.slice(url.indexOf("#")));
   assert.ok(decoded);
   assert.equal(decoded.notes[0].width, 820);

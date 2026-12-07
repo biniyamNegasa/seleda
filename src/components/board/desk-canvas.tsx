@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import type { MarqueeRect, ResizeAxis } from "../../hooks/use-pointer-tools";
-import type { ClusterViewItem, VisibleConnectorItem } from "../../lib/wereqet/board-geometry";
-import type { TemplateId } from "../../lib/wereqet/templates";
-import type { Note } from "../../lib/wereqet/types";
+import type { ClusterViewItem, VisibleConnectorItem } from "../../lib/seleda/board-geometry";
+import type { TemplateId } from "../../lib/seleda/templates";
+import type { Note } from "../../lib/seleda/types";
 import { ClusterLabel } from "../cluster-label";
 import { ConnectorPill } from "../connector-pill";
 import type { InkToolMode } from "../hud-bar";
@@ -135,8 +135,8 @@ export function DeskCanvas({
   return (
     <main
       ref={refs.desk}
-      className="wereqet-desk"
-      aria-label={`Wereqet spatial desk: ${boardName}`}
+      className="seleda-desk"
+      aria-label={`Seleda spatial desk: ${boardName}`}
       data-panning={isPanning ? "true" : "false"}
       data-marquee={marqueeRect ? "true" : "false"}
       data-ink-mode={inkMode}
@@ -148,13 +148,13 @@ export function DeskCanvas({
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >
-      <div ref={refs.grid} className="wereqet-desk-grid" aria-hidden="true" />
-      <div className="wereqet-desk-vignette" aria-hidden="true" />
-      <canvas ref={refs.airCanvas} className="wereqet-air-canvas" aria-hidden="true" />
+      <div ref={refs.grid} className="seleda-desk-grid" aria-hidden="true" />
+      <div className="seleda-desk-vignette" aria-hidden="true" />
+      <canvas ref={refs.airCanvas} className="seleda-air-canvas" aria-hidden="true" />
 
       {marqueeRect ? (
         <div
-          className="wereqet-marquee"
+          className="seleda-marquee"
           style={{
             left: `${marqueeRect.left}px`,
             top: `${marqueeRect.top}px`,
@@ -165,7 +165,7 @@ export function DeskCanvas({
         />
       ) : null}
 
-      <div ref={refs.world} className="wereqet-world">
+      <div ref={refs.world} className="seleda-world">
         {multiNoteClusters.map((cluster) => (
           <ClusterLabel
             key={cluster.id}
@@ -234,7 +234,7 @@ export function DeskCanvas({
         ))}
       </div>
 
-      <canvas ref={refs.inkCanvas} className="wereqet-ink-canvas" aria-hidden="true" />
+      <canvas ref={refs.inkCanvas} className="seleda-ink-canvas" aria-hidden="true" />
 
       {showEmptyState ? (
         <EmptyDeskState

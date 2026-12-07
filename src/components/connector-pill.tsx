@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CONNECTOR_LABEL_MAX_LENGTH, type Connector } from "../lib/wereqet/types";
+import { CONNECTOR_LABEL_MAX_LENGTH, type Connector } from "../lib/seleda/types";
 
 interface ConnectorPillProps {
   connector: Connector;
@@ -61,7 +61,7 @@ export const ConnectorPill = React.memo(function ConnectorPill({
   return (
     <div
       ref={setRef}
-      className="wereqet-connector-anchor"
+      className="seleda-connector-anchor"
       style={{
         transform: `translate3d(${Math.round(midX)}px, ${Math.round(midY)}px, 0) translate(-50%, -50%)`,
       }}
@@ -69,11 +69,11 @@ export const ConnectorPill = React.memo(function ConnectorPill({
       onDoubleClick={(e) => e.stopPropagation()}
     >
       {selected || editing ? (
-        <div className="wereqet-connector-editor">
+        <div className="seleda-connector-editor">
           <input
             ref={inputRef}
             type="text"
-            className="wereqet-connector-input"
+            className="seleda-connector-input"
             value={draft}
             placeholder="Link label…"
             aria-label="Connector label"
@@ -98,14 +98,14 @@ export const ConnectorPill = React.memo(function ConnectorPill({
           />
           <button
             type="button"
-            className="wereqet-note-tool-btn wereqet-note-tool-btn-xs"
+            className="seleda-note-tool-btn seleda-note-tool-btn-xs"
             aria-label="Toggle connector accent color"
             title="Toggle accent color"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onToggleColor(connector.id)}
           >
             <span
-              className="wereqet-swatch-dot wereqet-swatch-dot-sm"
+              className="seleda-swatch-dot seleda-swatch-dot-sm"
               style={{
                 backgroundColor:
                   connector.color === "accent" ? "var(--accent)" : "var(--ink-primary)",
@@ -115,7 +115,7 @@ export const ConnectorPill = React.memo(function ConnectorPill({
           </button>
           <button
             type="button"
-            className="wereqet-note-tool-btn wereqet-note-tool-btn-xs"
+            className="seleda-note-tool-btn seleda-note-tool-btn-xs"
             data-danger="true"
             aria-label="Delete connector"
             title="Remove link"
@@ -128,7 +128,7 @@ export const ConnectorPill = React.memo(function ConnectorPill({
       ) : (
         <button
           type="button"
-          className="wereqet-connector-pill"
+          className="seleda-connector-pill"
           data-empty={!hasLabel ? "true" : "false"}
           data-selected="false"
           aria-label={hasLabel ? `Edit connector ${connector.label}` : "Edit or remove link"}

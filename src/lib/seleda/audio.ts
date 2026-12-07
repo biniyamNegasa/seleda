@@ -1,6 +1,7 @@
-const MUTE_STORAGE_KEY = "wereqet-muted";
+const MUTE_STORAGE_KEY = "seleda-muted";
+const LEGACY_MUTE_STORAGE_KEY = "wereqet-muted";
 
-class WereqetAudio {
+class SeledaAudio {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
@@ -10,7 +11,10 @@ class WereqetAudio {
   constructor() {
     if (typeof window !== "undefined") {
       try {
-        this.muted = window.localStorage.getItem(MUTE_STORAGE_KEY) === "1";
+        const stored =
+          window.localStorage.getItem(MUTE_STORAGE_KEY) ??
+          window.localStorage.getItem(LEGACY_MUTE_STORAGE_KEY);
+        this.muted = stored === "1";
       } catch {
         this.muted = false;
       }
@@ -267,4 +271,4 @@ class WereqetAudio {
   }
 }
 
-export const wereqetAudio = new WereqetAudio();
+export const seledaAudio = new SeledaAudio();

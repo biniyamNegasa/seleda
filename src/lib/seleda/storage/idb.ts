@@ -1,7 +1,8 @@
 import type { Board, WorkspaceStore } from "../types.ts";
 import { sanitizeBoard } from "./sanitize.ts";
 
-export const IDB_DB_NAME = "wereqet-db";
+export const IDB_DB_NAME = "seleda-db";
+export const LEGACY_IDB_DB_NAME = "wereqet-db";
 export const IDB_DB_VERSION = 2;
 const STORE_META = "meta";
 const STORE_BOARDS = "boards";
@@ -274,5 +275,67 @@ export async function deleteAssetFromIdb(assetId: string): Promise<void> {
     tx.objectStore(STORE_ASSETS).delete(assetId);
   } catch {
     // Ignore cleanup errors
+  }
+}
+
+/**
+ * Reads any legacy `wereqet-db` IndexedDB workspace & image assets without creating the legacy DB
+ * if it does not already exist, so existing users seamlessly keep all boards & images after rename.
+ */
+export async function readLegacyWereqetIdb(): Promise<{
+  workspace: IdbReadResult;
+  assets: AssetRecord[];
+} | null> {
+  if (!isIndexedDbAvailable()) return null;
+  try {
+    if (typeof indexedDB.databases === "function") {
+      const dbs = await indexedDB.databases();
+      if (!dbs.some((d) => d.name === LEGACY_IDB_DB_NAME)) return null;
+    }
+    const db = await new Promise<IDBDatabase | null>((resolve) => {
+      const req = indexedDB.open(LEGACY_IDB_DB_NAME);
+      let createdEmpty = false;
+      req.onupgradeneeded = () => {
+        createdEmpty = true;
+      };
+      req.onsuccess = () => {
+        const result = req.result;
+        if (createdEmpty || !result.objectStoreNames.contains(STORE_BOARDS)) {
+          result.close();
+          if (createdEmpty) {
+            try {
+              indexedDB.deleteDatabase(LEGACY_IDB_DB_NAME);
+            } catch {
+              // Ignore cleanup error
+            }
+          }
+          resolve(null);
+          return;
+        }
+        resolve(result);
+      };
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    });
+    if (!db) return null;
+
+    try {
+      const hasAssets = db.objectStoreNames.contains(STORE_ASSETS);
+      const stores = hasAssets ? [STORE_META, STORE_BOARDS, STORE_ASSETS] : [STORE_META, STORE_BOARDS];
+      const tx = db.transaction(stores, "readonly");
+      const meta = db.objectStoreNames.contains(STORE_META)
+        ? await reqToPromise(tx.objectStore(STORE_META).get(META_KEY) as IDBRequest<WorkspaceMetaRecord | undefined>)
+        : undefined;
+      const rawBoards = await reqToPromise(tx.objectStore(STORE_BOARDS).getAll());
+      const assets = hasAssets
+        ? ((await reqToPromise(tx.objectStore(STORE_ASSETS).getAll())) as AssetRecord[])
+        : [];
+      const workspace = assembleWorkspaceFromRecords(meta, rawBoards);
+      return workspace ? { workspace, assets } : null;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
   }
 }

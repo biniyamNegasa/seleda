@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
-import { BOARD_NAME_MAX_LENGTH, type Board } from "../lib/wereqet/types";
+import { BOARD_NAME_MAX_LENGTH, type Board } from "../lib/seleda/types";
 import { Icon } from "./icons";
 
 interface BoardSwitcherProps {
@@ -49,37 +49,37 @@ export function BoardSwitcher({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className="wereqet-hud-btn">
-        <span className="wereqet-board-name wereqet-truncate">{activeBoard.name}</span>
-        <span className="wereqet-mono-tag">{activeBoard.notes.length}</span>
+      <PopoverTrigger className="seleda-hud-btn">
+        <span className="seleda-board-name seleda-truncate">{activeBoard.name}</span>
+        <span className="seleda-mono-tag">{activeBoard.notes.length}</span>
         <span className="visually-hidden"> notes — switch or manage boards</span>
         <Icon name="chevron-down" size={13} />
       </PopoverTrigger>
 
       <PopoverContent
-        className="wereqet-popover wereqet-switcher-popover"
+        className="seleda-popover seleda-switcher-popover"
         side="bottom"
         align="start"
         sideOffset={8}
       >
-        <PopoverTitle className="wereqet-popover-heading">Local Boards</PopoverTitle>
+        <PopoverTitle className="seleda-popover-heading">Local Boards</PopoverTitle>
 
-        <div className="wereqet-switcher-rename">
+        <div className="seleda-switcher-rename">
           {renaming ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 commitRename();
               }}
-              className="wereqet-switcher-form"
+              className="seleda-switcher-form"
             >
-              <label htmlFor="wereqet-board-rename" className="visually-hidden">
+              <label htmlFor="seleda-board-rename" className="visually-hidden">
                 Board name
               </label>
               <input
-                id="wereqet-board-rename"
+                id="seleda-board-rename"
                 type="text"
-                className="wereqet-switcher-input"
+                className="seleda-switcher-input"
                 value={nameDraft}
                 maxLength={BOARD_NAME_MAX_LENGTH}
                 autoFocus
@@ -98,25 +98,25 @@ export function BoardSwitcher({
           ) : (
             <button
               type="button"
-              className="wereqet-menu-item"
+              className="seleda-menu-item"
               onClick={() => setRenaming(true)}
             >
               <span>Rename “{activeBoard.name}”</span>
-              <span className="wereqet-mono-tag">Edit</span>
+              <span className="seleda-mono-tag">Edit</span>
             </button>
           )}
         </div>
 
-        <div className="wereqet-menu-sep" />
+        <div className="seleda-menu-sep" />
 
-        <div className="wereqet-switcher-list">
+        <div className="seleda-switcher-list">
           {boards.map((board) => {
             const isActive = board.id === activeBoard.id;
             return (
-              <div key={board.id} className="wereqet-switcher-row">
+              <div key={board.id} className="seleda-switcher-row">
                 <button
                   type="button"
-                  className="wereqet-menu-item wereqet-flex-1"
+                  className="seleda-menu-item seleda-flex-1"
                   data-active={isActive ? "true" : "false"}
                   aria-current={isActive ? "true" : undefined}
                   onClick={() => {
@@ -124,14 +124,14 @@ export function BoardSwitcher({
                     setOpen(false);
                   }}
                 >
-                  <span className="wereqet-truncate">{board.name}</span>
-                  <span className="wereqet-mono-tag">{board.notes.length}</span>
+                  <span className="seleda-truncate">{board.name}</span>
+                  <span className="seleda-mono-tag">{board.notes.length}</span>
                 </button>
 
                 {boards.length > 1 ? (
                   <button
                     type="button"
-                    className="wereqet-note-tool-btn"
+                    className="seleda-note-tool-btn"
                     data-danger="true"
                     aria-label={`Delete board ${board.name}`}
                     onClick={() => onDeleteBoard(board.id)}
@@ -144,12 +144,12 @@ export function BoardSwitcher({
           })}
         </div>
 
-        <div className="wereqet-menu-sep" />
+        <div className="seleda-menu-sep" />
 
-        <div className="wereqet-col wereqet-switcher-actions">
+        <div className="seleda-col seleda-switcher-actions">
           <button
             type="button"
-            className="wereqet-menu-item"
+            className="seleda-menu-item"
             onClick={() => {
               onCreateBoard();
               setOpen(false);
@@ -159,7 +159,7 @@ export function BoardSwitcher({
           </button>
           <button
             type="button"
-            className="wereqet-menu-item"
+            className="seleda-menu-item"
             onClick={() => {
               onDuplicateBoard();
               setOpen(false);
@@ -169,21 +169,21 @@ export function BoardSwitcher({
           </button>
           <button
             type="button"
-            className="wereqet-menu-item"
+            className="seleda-menu-item"
             onClick={() => {
               setOpen(false);
               onRequestImport();
             }}
           >
-            <span className="wereqet-inline-flex wereqet-flex-gap">
+            <span className="seleda-inline-flex seleda-flex-gap">
               <Icon name="import" size={14} />
               <span>Import board / backup…</span>
             </span>
-            <span className="wereqet-mono-tag">.json</span>
+            <span className="seleda-mono-tag">.json</span>
           </button>
           <button
             type="button"
-            className="wereqet-menu-item"
+            className="seleda-menu-item"
             onClick={() => {
               onResetStarter();
               setOpen(false);

@@ -14,8 +14,8 @@ import {
   searchAcrossBoards,
   toggleQueryToken,
   type SearchNoteMatch,
-} from "../lib/wereqet/search";
-import type { Board } from "../lib/wereqet/types";
+} from "../lib/seleda/search";
+import type { Board } from "../lib/seleda/types";
 import { Icon } from "./icons";
 
 interface SearchDialogProps {
@@ -97,19 +97,19 @@ export function SearchDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogBackdrop className="wereqet-dialog-backdrop" />
-      <DialogContent className="wereqet-dialog">
-        <div className="wereqet-dialog-header">
+      <DialogBackdrop className="seleda-dialog-backdrop" />
+      <DialogContent className="seleda-dialog">
+        <div className="seleda-dialog-header">
           <div>
-            <DialogTitle className="wereqet-dialog-title">Search &amp; Spotlight</DialogTitle>
-            <DialogDescription className="wereqet-dialog-desc">
+            <DialogTitle className="seleda-dialog-title">Search &amp; Spotlight</DialogTitle>
+            <DialogDescription className="seleda-dialog-desc">
               {allBoards.length > 1
                 ? `Search across all ${allBoards.length} local boards by text, cluster, tone, or filter.`
                 : "Filter notes by text, cluster label, paper tone, or type."}
             </DialogDescription>
           </div>
           <DialogClose
-            className="wereqet-hud-btn wereqet-hud-btn-icon"
+            className="seleda-hud-btn seleda-hud-btn-icon"
             aria-label="Close search dialog"
           >
             <Icon name="close" size={16} />
@@ -124,7 +124,7 @@ export function SearchDialog({
           aria-autocomplete="list"
           aria-controls={listboxId}
           aria-activedescendant={activeOptionId}
-          className="wereqet-search-input"
+          className="seleda-search-input"
           value={query}
           aria-label="Search notes across boards"
           placeholder="Search notes, tone:sage, is:todo, is:diagram…"
@@ -143,14 +143,14 @@ export function SearchDialog({
           }}
         />
 
-        <div className="wereqet-filter-chips" role="group" aria-label="Quick search filters">
+        <div className="seleda-filter-chips" role="group" aria-label="Quick search filters">
           {QUICK_FILTERS.map((f) => {
             const active = isTokenActive(f.token);
             return (
               <button
                 key={f.token}
                 type="button"
-                className="wereqet-filter-chip"
+                className="seleda-filter-chip"
                 aria-pressed={active}
                 onClick={() => {
                   setQuery((prev) => toggleQueryToken(prev, f.token));
@@ -163,9 +163,9 @@ export function SearchDialog({
           })}
         </div>
 
-        <div id={listboxId} className="wereqet-search-list" role="listbox" aria-label="Matching notes">
+        <div id={listboxId} className="seleda-search-list" role="listbox" aria-label="Matching notes">
           {matches.length === 0 ? (
-            <div className="wereqet-search-empty">No notes match “{query}”.</div>
+            <div className="seleda-search-empty">No notes match “{query}”.</div>
           ) : (
             matches.map((match, index) => {
               const { note, clusterLabel, boardName, isCurrentBoard } = match;
@@ -182,22 +182,22 @@ export function SearchDialog({
                   role="option"
                   tabIndex={-1}
                   aria-selected={index === activeIndex}
-                  className="wereqet-search-item"
+                  className="seleda-search-item"
                   data-active={index === activeIndex ? "true" : "false"}
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => selectMatch(match)}
                 >
                   <span
-                    className="wereqet-swatch-dot wereqet-shrink-0"
+                    className="seleda-swatch-dot seleda-shrink-0"
                     style={{ backgroundColor: `var(--tone-${note.tone})` }}
                     aria-hidden="true"
                   />
-                  <span className="wereqet-flex-1 wereqet-truncate">{firstLine}</span>
+                  <span className="seleda-flex-1 seleda-truncate">{firstLine}</span>
                   {clusterLabel ? (
-                    <span className="wereqet-mono-tag wereqet-shrink-0">{clusterLabel}</span>
+                    <span className="seleda-mono-tag seleda-shrink-0">{clusterLabel}</span>
                   ) : null}
                   {!isCurrentBoard ? (
-                    <span className="wereqet-board-badge wereqet-shrink-0">{boardName}</span>
+                    <span className="seleda-board-badge seleda-shrink-0">{boardName}</span>
                   ) : null}
                 </button>
               );
@@ -206,17 +206,17 @@ export function SearchDialog({
         </div>
 
         {onApplySpotlight && (!parsed.isEmpty || spotlightQuery) ? (
-          <div className="wereqet-dialog-footer">
-            <span className="wereqet-dialog-meta">
+          <div className="seleda-dialog-footer">
+            <span className="seleda-dialog-meta">
               {parsed.isEmpty
                 ? "Spotlight active on desk"
                 : `${currentBoardMatchCount} on this board · ${matches.length} total`}
             </span>
-            <div className="wereqet-flex-gap">
+            <div className="seleda-flex-gap">
               {spotlightQuery ? (
                 <button
                   type="button"
-                  className="wereqet-hud-btn wereqet-hud-btn-xs wereqet-empty-secondary"
+                  className="seleda-hud-btn seleda-hud-btn-xs seleda-empty-secondary"
                   onClick={() => {
                     onApplySpotlight("");
                     setQuery("");
@@ -229,7 +229,7 @@ export function SearchDialog({
               {!parsed.isEmpty ? (
                 <button
                   type="button"
-                  className="wereqet-hud-btn wereqet-hud-btn-xs wereqet-hud-btn-accent"
+                  className="seleda-hud-btn seleda-hud-btn-xs seleda-hud-btn-accent"
                   onClick={() => {
                     onApplySpotlight(parsed.raw);
                     onOpenChange(false);
