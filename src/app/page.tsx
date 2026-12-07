@@ -1,4 +1,4 @@
-import { WereqetBoard } from "../components/wereqet-board";
+import { WereqetBoard } from "../components/board/wereqet-board";
 
 export const dynamic = "force-static";
 

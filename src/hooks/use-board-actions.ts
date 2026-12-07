@@ -1,0 +1,594 @@
+"use client";
+
+import * as React from "react";
+import { toast } from "@ui-sdk/react/toast";
+import type { InkToolMode } from "../components/hud-bar";
+import { wereqetAudio } from "../lib/wereqet/audio";
+import { getNoteHeight } from "../lib/wereqet/board-geometry";
+import type { BoardSnapshot } from "../lib/wereqet/history";
+import { noteHasPeleDiagram, preloadPele } from "../lib/wereqet/pele";
+import { findCollisionFreeOrigin, type PaperPhysicsEngine, type RectBox } from "../lib/wereqet/physics";
+import { encodeBoardToShareUrl, exportBoardJson, exportBoardMarkdown } from "../lib/wereqet/storage";
+import { instantiateTemplate, type TemplateId } from "../lib/wereqet/templates";
+import { toggleThemeScheme, type ResolvedTheme } from "../lib/wereqet/theme";
+import {
+  createId,
+  DIAGRAM_DEFAULT_WIDTH,
+  normalizeZOrders,
+  NOTE_MAX_WIDTH,
+  NOTE_MIN_WIDTH,
+  NOTE_TEXT_MAX_LENGTH,
+  randomOrganicAngle,
+  type Board,
+  type Camera,
+  type Connector,
+  type Note,
+  type PaperTone,
+} from "../lib/wereqet/types";
+import { checkStarterLine } from "./use-workspace";
+
+export interface BoardActionsDeps {
+  activeBoardRef: React.RefObject<Board>;
+  engineRef: React.RefObject<PaperPhysicsEngine | null>;
+  cameraRef: React.RefObject<Camera>;
+  measuredHeightsRef: React.RefObject<Map<string, number>>;
+  selectedIdsRef: React.RefObject<Set<string>>;
+  editingNoteIdRef: React.RefObject<string | null>;
+  pendingConnectFromIdRef: React.RefObject<string | null>;
+  themeRef: React.RefObject<ResolvedTheme>;
+  updateActiveBoard: (updater: (board: Board) => Board) => void;
+  pushUndoSnapshot: (overrideBoard?: Board) => void;
+  stepHistory: (direction: "undo" | "redo") => BoardSnapshot | null;
+  getLiveActiveBoard: () => Board;
+  getExistingNoteRects: () => RectBox[];
+  renderFrameToDom: (forceAll?: boolean) => void;
+  wakeLoop: () => void;
+  focusNoteDom: (noteId: string) => void;
+  setCamera: (cam: Camera) => void;
+  ensureNotesVisible: (notes: Note[]) => void;
+  setSelectedNoteIds: React.Dispatch<React.SetStateAction<Set<string>>>;
+  setSelectedConnectorId: React.Dispatch<React.SetStateAction<string | null>>;
+  setEditingNoteId: React.Dispatch<React.SetStateAction<string | null>>;
+  setPendingConnectFromId: React.Dispatch<React.SetStateAction<string | null>>;
+  setInkMode: React.Dispatch<React.SetStateAction<InkToolMode>>;
+  setResolvedTheme: React.Dispatch<React.SetStateAction<ResolvedTheme>>;
+  setMuted: React.Dispatch<React.SetStateAction<boolean>>;
+  clearDraggingNote: () => void;
+  announce: (msg: string) => void;
+}
+
+export function useBoardActions(deps: BoardActionsDeps) {
+  const depsRef = React.useRef(deps);
+  depsRef.current = deps;
+  const lastToneRef = React.useRef<PaperTone>("parchment");
+  const editSessionSnapshotPushedRef = React.useRef<string | null>(null);
+
+  // All returned handlers are created once and read latest deps via `depsRef`, guaranteeing
+  // 100% referential stability for NoteCard React.memo with zero prop-array boilerplate!
+  return React.useMemo(() => {
+    const d = () => depsRef.current;
+
+    const mapNotes = (fn: (n: Note) => Note) =>
+      d().updateActiveBoard((b) => ({ ...b, notes: b.notes.map(fn) }));
+
+    const handleHistoryStep = (dir: "undo" | "redo") => {
+      const snap = d().stepHistory(dir);
+      if (!snap) return false;
+      d().engineRef.current?.resetToNotes(snap.notes);
+      d().setEditingNoteId(null);
+      d().clearDraggingNote();
+      d().setSelectedConnectorId(null);
+      d().renderFrameToDom(true);
+      toast(dir === "undo" ? "Undid change" : "Redid change");
+      return true;
+    };
+
+    const handleUndo = () => handleHistoryStep("undo");
+    const handleRedo = () => handleHistoryStep("redo");
+
+    const toastWithUndo = (message: string, targetBoardId: string) => {
+      toast(message, {
+        action: {
+          label: "Undo",
+          onAction: () => {
+            if (d().activeBoardRef.current.id === targetBoardId) handleUndo();
+          },
+        },
+      });
+    };
+
+    const createNoteAt = (
+      worldX: number,
+      worldY: number,
+      opts?: { tone?: PaperTone; text?: string; autoEdit?: boolean },
+    ) => {
+      wereqetAudio.unlock();
+      d().pushUndoSnapshot();
+      const id = createId("n");
+      const autoEdit = opts?.autoEdit ?? true;
+      d().updateActiveBoard((board) => {
+        const normalized = normalizeZOrders(board.notes);
+        return {
+          ...board,
+          notes: [
+            ...normalized,
+            {
+              id,
+              text: (opts?.text ?? "").slice(0, NOTE_TEXT_MAX_LENGTH),
+              x: Math.round(worldX - 118),
+              y: Math.round(worldY - 56),
+              width: 236,
+              angle: randomOrganicAngle(),
+              tone: opts?.tone ?? lastToneRef.current,
+              pinned: false,
+              clusterId: null,
+              zOrder: normalized.length + 1,
+              createdAt: Date.now(),
+            },
+          ],
+        };
+      });
+      d().setSelectedNoteIds(new Set([id]));
+      d().setEditingNoteId(autoEdit ? id : null);
+      if (!autoEdit) d().focusNoteDom(id);
+      window.requestAnimationFrame(() => {
+        d().engineRef.current?.tossInNote(id);
+        d().wakeLoop();
+      });
+    };
+
+    const handleStartEdit = (noteId: string) => {
+      editSessionSnapshotPushedRef.current = null;
+      d().setSelectedNoteIds(new Set([noteId]));
+      d().setEditingNoteId(noteId);
+    };
+
+    const handleChangeText = (noteId: string, nextText: string) => {
+      if (editSessionSnapshotPushedRef.current !== noteId) {
+        d().pushUndoSnapshot();
+        editSessionSnapshotPushedRef.current =
+          d().editingNoteIdRef.current === noteId ? noteId : null;
+      }
+      const trimmedText = nextText.slice(0, NOTE_TEXT_MAX_LENGTH);
+      const wantsDiagramWidth = noteHasPeleDiagram(trimmedText);
+      if (wantsDiagramWidth) preloadPele();
+      mapNotes((n) =>
+        n.id === noteId
+          ? {
+              ...n,
+              text: trimmedText,
+              width: wantsDiagramWidth && n.width <= 260 ? DIAGRAM_DEFAULT_WIDTH : n.width,
+              flickCue: false,
+            }
+          : n,
+      );
+    };
+
+    const deleteNotesById = (idsToDelete: Set<string>) => {
+      if (idsToDelete.size === 0) return;
+      const board = d().activeBoardRef.current;
+      const existingCount = board.notes.filter((n) => idsToDelete.has(n.id)).length;
+      if (existingCount === 0) return;
+
+      d().pushUndoSnapshot();
+      d().updateActiveBoard((current) => {
+        const remaining = current.notes.filter((n) => !idsToDelete.has(n.id));
+        const nextClusters = { ...current.clusters };
+        const counts = new Map<string, number>();
+        for (const n of remaining) {
+          if (n.clusterId) counts.set(n.clusterId, (counts.get(n.clusterId) ?? 0) + 1);
+        }
+        const dissolved = new Set<string>();
+        for (const cid of Object.keys(nextClusters)) {
+          if ((counts.get(cid) ?? 0) < 2) {
+            delete nextClusters[cid];
+            dissolved.add(cid);
+          }
+        }
+        return {
+          ...current,
+          notes: remaining.map((n) =>
+            n.clusterId && dissolved.has(n.clusterId) ? { ...n, clusterId: null } : n,
+          ),
+          clusters: nextClusters,
+          connectors: (current.connectors ?? []).filter(
+            (c) => !idsToDelete.has(c.fromId) && !idsToDelete.has(c.toId),
+          ),
+        };
+      });
+
+      d().setSelectedNoteIds((prev) => {
+        const next = new Set(prev);
+        for (const id of idsToDelete) next.delete(id);
+        return next;
+      });
+      if (d().editingNoteIdRef.current && idsToDelete.has(d().editingNoteIdRef.current!)) {
+        d().setEditingNoteId(null);
+      }
+      toastWithUndo(existingCount === 1 ? "Note removed" : `${existingCount} notes removed`, board.id);
+    };
+
+    const createConnectorBetween = (fromId: string, toId: string) => {
+      if (fromId === toId) return;
+      const existing = (d().activeBoardRef.current.connectors ?? []).find(
+        (c) => c.fromId === fromId && c.toId === toId,
+      );
+      if (existing) {
+        d().setSelectedConnectorId(existing.id);
+        return;
+      }
+      d().pushUndoSnapshot();
+      const conn: Connector = { id: createId("conn"), fromId, toId, color: "ink" };
+      d().updateActiveBoard((b) => ({ ...b, connectors: [...(b.connectors ?? []), conn] }));
+      d().setSelectedConnectorId(conn.id);
+      wereqetAudio.playSnap(0.75);
+      d().announce("Connected notes with elastic ink arrow");
+    };
+
+    return {
+      createNoteAt,
+      handleAddNoteAtCenter: () => {
+        const cam = d().cameraRef.current;
+        const origin = findCollisionFreeOrigin(
+          236,
+          130,
+          -cam.x / cam.zoom,
+          -cam.y / cam.zoom,
+          d().getExistingNoteRects(),
+        );
+        createNoteAt(origin.x + 118, origin.y + 56);
+      },
+      bringNoteToFront: (noteId: string) => {
+        d().updateActiveBoard((board) => {
+          let maxZ = 0;
+          let target: Note | undefined;
+          for (const n of board.notes) {
+            if (n.zOrder > maxZ) maxZ = n.zOrder;
+            if (n.id === noteId) target = n;
+          }
+          if (!target || target.zOrder === maxZ) return board;
+          const updated = board.notes.map((n) => (n.id === noteId ? { ...n, zOrder: maxZ + 1 } : n));
+          return { ...board, notes: maxZ > 10000 ? normalizeZOrders(updated) : updated };
+        });
+      },
+      handleSelectSingleNote: (noteId: string) =>
+        d().setSelectedNoteIds((prev) => (prev.size === 1 && prev.has(noteId) ? prev : new Set([noteId]))),
+      handleStartEdit,
+      handleStopEdit: (noteId: string) => {
+        editSessionSnapshotPushedRef.current = null;
+        d().setEditingNoteId((prev) => (prev === noteId ? null : prev));
+      },
+      handleChangeText,
+      handleChangeTone: (noteId: string, tone: PaperTone) => {
+        lastToneRef.current = tone;
+        d().pushUndoSnapshot();
+        mapNotes((n) => (n.id === noteId ? { ...n, tone } : n));
+      },
+      handleBatchTone: (tone: PaperTone) => {
+        const ids = d().selectedIdsRef.current;
+        if (ids.size === 0) return;
+        lastToneRef.current = tone;
+        d().pushUndoSnapshot();
+        mapNotes((n) => (ids.has(n.id) ? { ...n, tone } : n));
+      },
+      handleTogglePin: (noteId: string) => {
+        wereqetAudio.unlock();
+        const target = d().activeBoardRef.current.notes.find((n) => n.id === noteId);
+        if (!target) return;
+        const nextPinned = !target.pinned;
+        d().pushUndoSnapshot();
+        mapNotes((n) => (n.id === noteId ? { ...n, pinned: nextPinned } : n));
+        wereqetAudio.playPin(nextPinned);
+        d().announce(nextPinned ? "Note pinned" : "Note unpinned");
+      },
+      handleBatchTogglePin: () => {
+        const ids = d().selectedIdsRef.current;
+        if (ids.size === 0) return;
+        wereqetAudio.unlock();
+        const nextPinned = d().activeBoardRef.current.notes.some((n) => ids.has(n.id) && !n.pinned);
+        d().pushUndoSnapshot();
+        mapNotes((n) => (ids.has(n.id) ? { ...n, pinned: nextPinned } : n));
+        wereqetAudio.playPin(nextPinned);
+        toast(nextPinned ? `Pinned ${ids.size} notes` : `Unpinned ${ids.size} notes`);
+      },
+      handlePeel: (noteId: string) => {
+        wereqetAudio.unlock();
+        d().pushUndoSnapshot();
+        d().engineRef.current?.peelNote(noteId);
+        d().wakeLoop();
+      },
+      handleDuplicate: (noteId: string) => {
+        const source = d().activeBoardRef.current.notes.find((n) => n.id === noteId);
+        if (!source) return;
+        d().pushUndoSnapshot();
+        const body = d().engineRef.current?.bodies.get(noteId);
+        const id = createId("n");
+        d().updateActiveBoard((board) => {
+          const normalized = normalizeZOrders(board.notes);
+          return {
+            ...board,
+            notes: [
+              ...normalized,
+              {
+                ...source,
+                id,
+                x: Math.round((body?.x ?? source.x) + 28),
+                y: Math.round((body?.y ?? source.y) + 28),
+                angle: randomOrganicAngle(),
+                pinned: false,
+                clusterId: null,
+                zOrder: normalized.length + 1,
+                createdAt: Date.now(),
+                flickCue: false,
+              },
+            ],
+          };
+        });
+        d().setSelectedNoteIds(new Set([id]));
+        d().focusNoteDom(id);
+        window.requestAnimationFrame(() => {
+          d().engineRef.current?.tossInNote(id);
+          d().wakeLoop();
+        });
+      },
+      handleUndo,
+      handleRedo,
+      deleteNotesById,
+      handleDeleteNote: (noteId: string) => {
+        const sel = d().selectedIdsRef.current;
+        deleteNotesById(sel.size > 1 && sel.has(noteId) ? new Set(sel) : new Set([noteId]));
+      },
+      handleNudge: (noteId: string, dx: number, dy: number) => {
+        wereqetAudio.unlock();
+        d().pushUndoSnapshot();
+        const sel = d().selectedIdsRef.current;
+        d().engineRef.current?.nudgeNotes(
+          sel.size > 1 && sel.has(noteId) ? Array.from(sel) : [noteId],
+          dx,
+          dy,
+        );
+        d().wakeLoop();
+      },
+      handleChangeClusterLabel: (clusterId: string, nextLabel: string) => {
+        d().pushUndoSnapshot();
+        d().updateActiveBoard((b) => ({
+          ...b,
+          clusters: {
+            ...b.clusters,
+            [clusterId]: { ...(b.clusters[clusterId] ?? { id: clusterId, label: "" }), label: nextLabel },
+          },
+        }));
+      },
+      handleToggleCollapseCluster: (clusterId: string) => {
+        wereqetAudio.unlock();
+        d().pushUndoSnapshot();
+        let nowCollapsed = false;
+        d().updateActiveBoard((b) => {
+          const cur = b.clusters[clusterId] ?? { id: clusterId, label: "" };
+          nowCollapsed = !cur.collapsed;
+          return { ...b, clusters: { ...b.clusters, [clusterId]: { ...cur, collapsed: nowCollapsed } } };
+        });
+        wereqetAudio.playSnap(0.65);
+        d().setEditingNoteId(null);
+        d().announce(nowCollapsed ? "Collapsed cluster into paper stack" : "Fanned out cluster stack");
+      },
+      handleInsertChecklistForNote: (noteId: string) => {
+        const note = d().activeBoardRef.current.notes.find((n) => n.id === noteId);
+        if (!note) return;
+        const prefix = !note.text.length || note.text.endsWith("\n") ? "- [ ] " : "\n- [ ] ";
+        handleChangeText(noteId, `${note.text}${prefix}`);
+        if (d().editingNoteIdRef.current !== noteId) handleStartEdit(noteId);
+      },
+      handleInsertDiagramForNote: (noteId: string) => {
+        preloadPele();
+        const note = d().activeBoardRef.current.notes.find((n) => n.id === noteId);
+        if (!note) return;
+        const snippet = "```mermaid\nflowchart LR\n  A[Start] --> B[Next]\n```";
+        handleChangeText(noteId, note.text.trim() ? `${note.text}\n\n${snippet}` : snippet);
+        if (d().editingNoteIdRef.current !== noteId) handleStartEdit(noteId);
+      },
+      handleKeyboardResize: (noteId: string, deltaPx: number) => {
+        const note = d().activeBoardRef.current.notes.find((n) => n.id === noteId);
+        if (!note) return;
+        const nextWidth = Math.round(
+          Math.max(NOTE_MIN_WIDTH, Math.min(NOTE_MAX_WIDTH, note.width + deltaPx)),
+        );
+        if (nextWidth === note.width) return;
+        d().pushUndoSnapshot();
+        const body = d().engineRef.current?.bodies.get(noteId);
+        if (body) body.w = nextWidth;
+        mapNotes((n) => (n.id === noteId ? { ...n, width: nextWidth } : n));
+        d().announce(`Resized note width to ${nextWidth} pixels`);
+      },
+      createConnectorBetween,
+      handleKeyboardConnect: (noteId: string) => {
+        const fromId = d().pendingConnectFromIdRef.current;
+        if (!fromId) {
+          d().setPendingConnectFromId(noteId);
+          d().announce(
+            "Link mode started. Select or press Enter on another note to connect, or press Escape to cancel.",
+          );
+        } else if (fromId === noteId) {
+          d().setPendingConnectFromId(null);
+          d().announce("Cancelled note linking");
+        } else {
+          createConnectorBetween(fromId, noteId);
+          d().setPendingConnectFromId(null);
+        }
+      },
+      handleInsertTemplate: (templateId: TemplateId) => {
+        if (templateId === "flowchart" || templateId === "sequence" || templateId === "mindmap") {
+          preloadPele();
+        }
+        wereqetAudio.unlock();
+        d().pushUndoSnapshot();
+        const cam = d().cameraRef.current;
+        const obstacles = d().getExistingNoteRects();
+        let createdIds: string[] = [];
+        let editId: string | null = null;
+        let spawnedNotes: Note[] = [];
+
+        d().updateActiveBoard((board) => {
+          const maxZ = board.notes.reduce((m, n) => Math.max(m, n.zOrder), 0);
+          const tpl = instantiateTemplate(
+            templateId,
+            -cam.x / cam.zoom,
+            -cam.y / cam.zoom,
+            maxZ + 1,
+            obstacles,
+          );
+          createdIds = tpl.notes.map((n) => n.id);
+          editId = tpl.autoEditId;
+          spawnedNotes = tpl.notes;
+          return {
+            ...board,
+            notes: [...board.notes, ...tpl.notes],
+            clusters: { ...board.clusters, ...tpl.clusters },
+          };
+        });
+
+        d().setInkMode("off");
+        d().setPendingConnectFromId(null);
+        if (createdIds.length > 0) {
+          d().ensureNotesVisible(spawnedNotes);
+          d().setSelectedNoteIds(new Set([createdIds[0]]));
+          d().setEditingNoteId(editId);
+          window.requestAnimationFrame(() => {
+            for (const id of createdIds) d().engineRef.current?.tossInNote(id);
+            d().wakeLoop();
+          });
+        }
+        wereqetAudio.playSnap(0.7);
+      },
+      handleUpdateConnectorLabel: (connectorId: string, label: string) => {
+        d().pushUndoSnapshot();
+        d().updateActiveBoard((b) => ({
+          ...b,
+          connectors: (b.connectors ?? []).map((c) =>
+            c.id === connectorId ? { ...c, label: label || undefined } : c,
+          ),
+        }));
+      },
+      handleToggleConnectorColor: (connectorId: string) => {
+        d().pushUndoSnapshot();
+        d().updateActiveBoard((b) => ({
+          ...b,
+          connectors: (b.connectors ?? []).map((c) =>
+            c.id === connectorId ? { ...c, color: c.color === "accent" ? "ink" : "accent" } : c,
+          ),
+        }));
+      },
+      handleDeleteConnector: (connectorId: string) => {
+        d().pushUndoSnapshot();
+        d().updateActiveBoard((b) => ({
+          ...b,
+          connectors: (b.connectors ?? []).filter((c) => c.id !== connectorId),
+        }));
+        d().setSelectedConnectorId((prev) => (prev === connectorId ? null : prev));
+        toast("Link removed");
+      },
+      handleClearInk: () => {
+        const board = d().activeBoardRef.current;
+        if ((board.strokes?.length ?? 0) === 0) return;
+        d().pushUndoSnapshot();
+        d().updateActiveBoard((b) => ({ ...b, strokes: [] }));
+        toastWithUndo("Cleared desk ink", board.id);
+      },
+      handleGroupByColor: () => {
+        wereqetAudio.unlock();
+        const board = d().activeBoardRef.current;
+        if (board.notes.length === 0) return;
+        const cam = d().cameraRef.current;
+        const prevSnapshot = { ...board };
+        const movedCount =
+          d().engineRef.current?.groupByTone(
+            { x: -cam.x / cam.zoom, y: -cam.y / cam.zoom },
+            board.clusters,
+          ) ?? 0;
+        if (movedCount === 0) {
+          toast("No loose same-color notes to group");
+          d().announce("No loose same-color notes to group");
+          return;
+        }
+        d().pushUndoSnapshot(prevSnapshot);
+        d().updateActiveBoard((b) => checkStarterLine(b, "Press G to group by color"));
+        d().setEditingNoteId(null);
+        d().wakeLoop();
+        d().announce(`Grouped ${movedCount} loose notes by paper color`);
+        toastWithUndo("Grouped loose notes by color", board.id);
+      },
+      handleToggleTheme: () => {
+        const next = toggleThemeScheme();
+        d().themeRef.current = next;
+        d().setResolvedTheme(next);
+        d().renderFrameToDom(true);
+      },
+      handleToggleMute: () => {
+        wereqetAudio.unlock();
+        const nextMuted = wereqetAudio.toggleMute();
+        d().setMuted(nextMuted);
+        toast(nextMuted ? "Sound muted" : "Paper & magnet sound on");
+      },
+      handleJumpToNote: (noteId: string) => {
+        const note = d().activeBoardRef.current.notes.find((n) => n.id === noteId);
+        if (!note) return;
+        const body = d().engineRef.current?.bodies.get(noteId);
+        const nx = body ? body.x : note.x;
+        const ny = body ? body.y : note.y;
+        const nh = body ? body.h : getNoteHeight(noteId, d().measuredHeightsRef.current);
+        const nextZoom = Math.max(0.9, Math.min(1.25, d().cameraRef.current.zoom));
+        d().setCamera({
+          x: -(nx + note.width * 0.5) * nextZoom,
+          y: -(ny + nh * 0.5) * nextZoom,
+          zoom: nextZoom,
+        });
+        d().setSelectedNoteIds(new Set([noteId]));
+        d().setEditingNoteId(null);
+        d().focusNoteDom(noteId);
+      },
+      handleShareLink: async () => {
+        try {
+          const { url, tooLong } = await encodeBoardToShareUrl(d().getLiveActiveBoard());
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(url);
+            toast(
+              tooLong
+                ? "Share link copied (large board — JSON export recommended)"
+                : "Compressed share link copied to clipboard",
+            );
+          } else {
+            window.location.hash = url.slice(url.indexOf("#"));
+            toast("Share URL updated in address bar");
+          }
+        } catch {
+          toast("Could not generate share link");
+        }
+      },
+      handleExportPng: async () => {
+        const { exportBoardPng } = await import("../lib/wereqet/export");
+        const result = await exportBoardPng(
+          d().getLiveActiveBoard(),
+          d().measuredHeightsRef.current,
+          d().themeRef.current === "dark",
+        );
+        if (result.ok) {
+          const scaleLabel =
+            Math.abs(result.scale - Math.round(result.scale)) < 0.05
+              ? `${Math.round(result.scale)}×`
+              : `${result.scale.toFixed(1)}×`;
+          toast(`Exported ${scaleLabel} PNG snapshot`);
+        } else {
+          toast("Could not export PNG snapshot");
+        }
+      },
+      handleExportMarkdown: () => {
+        exportBoardMarkdown(d().getLiveActiveBoard());
+        toast("Exported board Markdown");
+      },
+      handleExportJson: () => {
+        exportBoardJson(d().getLiveActiveBoard());
+        toast("Exported board JSON");
+      },
+    };
+  }, []);
+}

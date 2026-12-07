@@ -23,8 +23,7 @@ class WereqetAudio {
   }
 
   private handleVisibilityChange = (): void => {
-    if (typeof document === "undefined") return;
-    this.tabHidden = document.hidden;
+    if (typeof document !== "undefined") this.tabHidden = document.hidden;
   };
 
   public isMuted(): boolean {
@@ -64,9 +63,7 @@ class WereqetAudio {
     if (!this.noiseBuffer && this.ctx) {
       this.noiseBuffer = this.createPinkishNoiseBuffer(this.ctx, 2.0);
     }
-    if (this.ctx.state === "suspended") {
-      this.ctx.resume().catch(() => {});
-    }
+    if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
     return this.ctx;
   }
 
@@ -87,183 +84,176 @@ class WereqetAudio {
     return buffer;
   }
 
-  /** Velocity-scaled paper-in-air flick whoosh. */
-  public playFlick(speed: number): void {
-    if (this.muted || this.tabHidden) return;
-    const ctx = this.unlock();
-    if (!ctx || !this.noiseBuffer) return;
-
+  private playFilteredNoise(
+    ctx: AudioContext,
+    opts: {
+      type: BiquadFilterType;
+      q?: number;
+      freqStart: number;
+      freqMid?: number;
+      freqEnd?: number;
+      peak: number;
+      attack: number;
+      duration: number;
+      playbackRate?: number;
+    },
+  ): void {
+    if (!this.noiseBuffer) return;
     const now = ctx.currentTime;
-    const norm = Math.max(0.15, Math.min(1, speed / 1500));
-    const duration = 0.09 + norm * 0.14;
-
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
-    src.playbackRate.value = 0.85 + norm * 0.45;
+    if (opts.playbackRate) src.playbackRate.value = opts.playbackRate;
 
     const filter = ctx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.Q.value = 1.4;
-    const startFreq = 480 + norm * 850;
-    filter.frequency.setValueAtTime(startFreq, now);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(220, startFreq * 0.45), now + duration);
-
-    const gain = ctx.createGain();
-    const peak = 0.045 + norm * 0.13;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + 0.018);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-
-    src.start(now, Math.random() * 1.2, duration + 0.02);
-  }
-
-  /** Soft tactile magnetic edge-snap / stack-bond "thuck" + crisp paper tap. */
-  public playSnap(intensity = 0.85): void {
-    if (this.muted || this.tabHidden) return;
-    const ctx = this.unlock();
-    if (!ctx) return;
-
-    const now = ctx.currentTime;
-    const level = Math.max(0.3, Math.min(1, intensity));
-
-    const osc = ctx.createOscillator();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(182, now);
-    osc.frequency.exponentialRampToValueAtTime(92, now + 0.038);
-
-    const oscGain = ctx.createGain();
-    oscGain.gain.setValueAtTime(0.0001, now);
-    oscGain.gain.linearRampToValueAtTime(0.16 * level, now + 0.004);
-    oscGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
-
-    osc.connect(oscGain);
-    oscGain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.06);
-
-    if (this.noiseBuffer) {
-      const clickSrc = ctx.createBufferSource();
-      clickSrc.buffer = this.noiseBuffer;
-
-      const hp = ctx.createBiquadFilter();
-      hp.type = "highpass";
-      hp.frequency.value = 1800;
-
-      const clickGain = ctx.createGain();
-      clickGain.gain.setValueAtTime(0.0001, now);
-      clickGain.gain.linearRampToValueAtTime(0.055 * level, now + 0.002);
-      clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.018);
-
-      clickSrc.connect(hp);
-      hp.connect(clickGain);
-      clickGain.connect(ctx.destination);
-      clickSrc.start(now, Math.random() * 1.4, 0.025);
+    filter.type = opts.type;
+    if (opts.q !== undefined) filter.Q.value = opts.q;
+    filter.frequency.setValueAtTime(opts.freqStart, now);
+    if (opts.freqMid !== undefined) {
+      filter.frequency.exponentialRampToValueAtTime(opts.freqMid, now + opts.duration * 0.45);
     }
-  }
-
-  /** Light rising high-pass noise sweep on peeling a note free from a cluster. */
-  public playPeel(): void {
-    if (this.muted || this.tabHidden) return;
-    const ctx = this.unlock();
-    if (!ctx || !this.noiseBuffer) return;
-
-    const now = ctx.currentTime;
-    const duration = 0.068;
-
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = "highpass";
-    filter.frequency.setValueAtTime(750, now);
-    filter.frequency.exponentialRampToValueAtTime(2600, now + duration);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.08, now + 0.014);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    src.start(now, Math.random() * 1.3, duration + 0.02);
-  }
-
-  /** Snappy paper-gather sweep followed by a soft magnetic settle cascade when Grouping notes. */
-  public playGather(movedCount: number): void {
-    if (this.muted || this.tabHidden) return;
-    const ctx = this.unlock();
-    if (!ctx || !this.noiseBuffer) return;
-
-    const now = ctx.currentTime;
-    const duration = 0.24;
-
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.Q.value = 1.2;
-    filter.frequency.setValueAtTime(380, now);
-    filter.frequency.exponentialRampToValueAtTime(1100, now + duration * 0.45);
-    filter.frequency.exponentialRampToValueAtTime(460, now + duration);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.095, now + 0.045);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    src.start(now, Math.random() * 0.9, duration + 0.03);
-
-    // Quick soft magnetic settle taps as grouped sheets land
-    const taps = Math.max(1, Math.min(3, movedCount));
-    for (let i = 0; i < taps; i++) {
-      const t = now + 0.16 + i * 0.045;
-      const osc = ctx.createOscillator();
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(175 + i * 14, t);
-      osc.frequency.exponentialRampToValueAtTime(96, t + 0.032);
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.09, t + 0.004);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.042);
-
-      osc.connect(g);
-      g.connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.048);
+    if (opts.freqEnd !== undefined) {
+      filter.frequency.exponentialRampToValueAtTime(opts.freqEnd, now + opts.duration);
     }
-  }
-
-  /** Subtle crisp tack sound when pinning or unpinning a note. */
-  public playPin(pinned: boolean): void {
-    if (this.muted || this.tabHidden) return;
-    const ctx = this.unlock();
-    if (!ctx) return;
-
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(pinned ? 860 : 520, now);
-    osc.frequency.exponentialRampToValueAtTime(pinned ? 420 : 300, now + 0.026);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.065, now + 0.003);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+    gain.gain.linearRampToValueAtTime(opts.peak, now + opts.attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + opts.duration);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now, Math.random() * 1.1, opts.duration + 0.025);
+  }
+
+  private playTone(
+    ctx: AudioContext,
+    opts: {
+      wave: OscillatorType;
+      startTime: number;
+      freqStart: number;
+      freqEnd: number;
+      rampDur: number;
+      peak: number;
+      attack: number;
+      decay: number;
+    },
+  ): void {
+    const osc = ctx.createOscillator();
+    osc.type = opts.wave;
+    osc.frequency.setValueAtTime(opts.freqStart, opts.startTime);
+    osc.frequency.exponentialRampToValueAtTime(opts.freqEnd, opts.startTime + opts.rampDur);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, opts.startTime);
+    gain.gain.linearRampToValueAtTime(opts.peak, opts.startTime + opts.attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, opts.startTime + opts.decay);
 
     osc.connect(gain);
     gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.036);
+    osc.start(opts.startTime);
+    osc.stop(opts.startTime + opts.decay + 0.006);
+  }
+
+  private getReadyContext(): AudioContext | null {
+    if (this.muted || this.tabHidden) return null;
+    return this.unlock();
+  }
+
+  public playFlick(speed: number): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const norm = Math.max(0.15, Math.min(1, speed / 1500));
+    const startFreq = 480 + norm * 850;
+    this.playFilteredNoise(ctx, {
+      type: "bandpass",
+      q: 1.4,
+      freqStart: startFreq,
+      freqEnd: Math.max(220, startFreq * 0.45),
+      peak: 0.045 + norm * 0.13,
+      attack: 0.018,
+      duration: 0.09 + norm * 0.14,
+      playbackRate: 0.85 + norm * 0.45,
+    });
+  }
+
+  public playSnap(intensity = 0.85): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const level = Math.max(0.3, Math.min(1, intensity));
+    this.playTone(ctx, {
+      wave: "triangle",
+      startTime: ctx.currentTime,
+      freqStart: 182,
+      freqEnd: 92,
+      rampDur: 0.038,
+      peak: 0.16 * level,
+      attack: 0.004,
+      decay: 0.055,
+    });
+    this.playFilteredNoise(ctx, {
+      type: "highpass",
+      freqStart: 1800,
+      peak: 0.055 * level,
+      attack: 0.002,
+      duration: 0.018,
+    });
+  }
+
+  public playPeel(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    this.playFilteredNoise(ctx, {
+      type: "highpass",
+      freqStart: 750,
+      freqEnd: 2600,
+      peak: 0.08,
+      attack: 0.014,
+      duration: 0.068,
+    });
+  }
+
+  public playGather(movedCount: number): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    this.playFilteredNoise(ctx, {
+      type: "bandpass",
+      q: 1.2,
+      freqStart: 380,
+      freqMid: 1100,
+      freqEnd: 460,
+      peak: 0.095,
+      attack: 0.045,
+      duration: 0.24,
+    });
+    const taps = Math.max(1, Math.min(3, movedCount));
+    for (let i = 0; i < taps; i++) {
+      this.playTone(ctx, {
+        wave: "triangle",
+        startTime: ctx.currentTime + 0.16 + i * 0.045,
+        freqStart: 175 + i * 14,
+        freqEnd: 96,
+        rampDur: 0.032,
+        peak: 0.09,
+        attack: 0.004,
+        decay: 0.042,
+      });
+    }
+  }
+
+  public playPin(pinned: boolean): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    this.playTone(ctx, {
+      wave: "sine",
+      startTime: ctx.currentTime,
+      freqStart: pinned ? 860 : 520,
+      freqEnd: pinned ? 420 : 300,
+      rampDur: 0.026,
+      peak: 0.065,
+      attack: 0.003,
+      decay: 0.032,
+    });
   }
 
   public dispose(): void {
@@ -271,9 +261,7 @@ class WereqetAudio {
       document.removeEventListener("visibilitychange", this.handleVisibilityChange);
       this.visibilityListenerAttached = false;
     }
-    if (this.ctx && this.ctx.state !== "closed") {
-      this.ctx.close().catch(() => {});
-    }
+    if (this.ctx && this.ctx.state !== "closed") this.ctx.close().catch(() => {});
     this.ctx = null;
     this.noiseBuffer = null;
   }

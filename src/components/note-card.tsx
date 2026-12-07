@@ -2,27 +2,12 @@
 
 import * as React from "react";
 import {
-  Toolbar,
-  ToolbarButton,
-  ToolbarSeparator,
-} from "@ui-sdk/react/toolbar";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@ui-sdk/react/tooltip";
-import {
-  noteHasPeleDiagram,
+  isPeleLoaded,
   parseNoteSegments,
+  preloadPele,
   renderPeleDiagram,
 } from "../lib/wereqet/pele";
-import {
-  NOTE_MAX_WIDTH,
-  NOTE_MIN_WIDTH,
-  PAPER_TONES,
-  type Note,
-  type PaperTone,
-} from "../lib/wereqet/types";
+import { NOTE_MAX_WIDTH, NOTE_MIN_WIDTH, type Note } from "../lib/wereqet/types";
 
 interface NoteCardProps {
   note: Note;
@@ -30,13 +15,9 @@ interface NoteCardProps {
   editing: boolean;
   dragging: boolean;
   isClustered: boolean;
-  /** Number of total cards in this stack when collapsed as the stack's lead card (0 = not collapsed) */
   collapsedStackCount?: number;
-  /** True when hidden underneath a collapsed cluster stack */
   hiddenInStack?: boolean;
-  /** True when currently targeted by an active elastic connector drag */
   connectTarget?: boolean;
-  /** True when keyboard/click connect mode is active awaiting a target note */
   pendingConnectFromId?: string | null;
   registerElement: (id: string, el: HTMLElement | null) => void;
   onPointerDown: (noteId: string, event: React.PointerEvent<HTMLElement>) => void;
@@ -58,31 +39,29 @@ interface NoteCardProps {
 
 const CHECK_LINE_RE = /^(\s*-\s*\[)([ xX])(\]\s*)(.*)$/;
 const URL_SPLIT_RE = /(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+const LARGE_DIAGRAM_CHARS = 320;
+const LARGE_DIAGRAM_LINES = 14;
 
 function renderInlineTextWithLinks(text: string): React.ReactNode {
-  if (!text.includes("http://") && !text.includes("https://")) {
-    return text;
-  }
-  const parts = text.split(URL_SPLIT_RE);
-  return parts.map((part, idx) => {
-    if (part.startsWith("http://") || part.startsWith("https://")) {
-      return (
-        <a
-          key={idx}
-          href={part}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="wereqet-note-link"
-          onPointerDown={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {part}
-        </a>
-      );
-    }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
-  });
+  if (!text.includes("http://") && !text.includes("https://")) return text;
+  return text.split(URL_SPLIT_RE).map((part, idx) =>
+    part.startsWith("http://") || part.startsWith("https://") ? (
+      <a
+        key={idx}
+        href={part}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="wereqet-note-link"
+        onPointerDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {part}
+      </a>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    ),
+  );
 }
 
 function renderPlainTextBlock(
@@ -91,8 +70,7 @@ function renderPlainTextBlock(
   noteId: string,
   onToggleCheckbox: (lineIndex: number) => void,
 ) {
-  const lines = text.split("\n");
-  return lines.map((line, offset) => {
+  return text.split("\n").map((line, offset) => {
     const lineIndex = startLine + offset;
     const match = CHECK_LINE_RE.exec(line);
     if (match) {
@@ -125,7 +103,6 @@ function renderPlainTextBlock(
         </div>
       );
     }
-
     return (
       <div key={lineIndex}>
         {line.length > 0 ? renderInlineTextWithLinks(line) : "\u00A0"}
@@ -137,14 +114,53 @@ function renderPlainTextBlock(
 const PeleDiagramBlock = React.memo(function PeleDiagramBlock({
   code,
   idPrefix,
+  live = false,
 }: {
   code: string;
   idPrefix: string;
+  live?: boolean;
 }) {
+  const [peleReady, setPeleReady] = React.useState(isPeleLoaded);
+  const [debouncedCode, setDebouncedCode] = React.useState(code);
+
+  // Lazy-load `pele` chunk once on first diagram mount
+  React.useEffect(() => {
+    if (peleReady) return;
+    let active = true;
+    preloadPele().then(() => {
+      if (active) setPeleReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [peleReady]);
+
+  // Keep short diagrams instant; debounce live edits on large diagrams so typing stays < 50ms INP
+  const isLarge =
+    live && (code.length > LARGE_DIAGRAM_CHARS || code.split("\n").length > LARGE_DIAGRAM_LINES);
+
+  React.useEffect(() => {
+    if (!isLarge) {
+      setDebouncedCode(code);
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedCode(code), 75);
+    return () => window.clearTimeout(timer);
+  }, [code, isLarge]);
+
+  const effectiveCode = isLarge ? debouncedCode : code;
   const rendered = React.useMemo(
-    () => renderPeleDiagram(code, idPrefix),
-    [code, idPrefix],
+    () => (peleReady ? renderPeleDiagram(effectiveCode, idPrefix) : null),
+    [effectiveCode, idPrefix, peleReady],
   );
+
+  if (!rendered || (!rendered.ok && rendered.pending)) {
+    return (
+      <div className="wereqet-pele-loading" role="status">
+        Loading diagram…
+      </div>
+    );
+  }
 
   if (!rendered.ok) {
     return (
@@ -161,267 +177,6 @@ const PeleDiagramBlock = React.memo(function PeleDiagramBlock({
       aria-label={`${rendered.type} diagram`}
       dangerouslySetInnerHTML={{ __html: rendered.svg }}
     />
-  );
-});
-
-function NoteToolTip({
-  label,
-  side,
-  children,
-}: {
-  label: string;
-  side: "top" | "bottom";
-  children: React.ReactElement;
-}) {
-  return (
-    <Tooltip delay={350}>
-      <TooltipTrigger render={children} />
-      <TooltipContent className="wereqet-tooltip" side={side} sideOffset={6}>
-        {label}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-export interface SelectedNoteToolbarProps {
-  note: Note;
-  editing: boolean;
-  isClustered: boolean;
-  anchorRect: { left: number; top: number; right: number; bottom: number; width: number; height: number };
-  viewport: { width: number; height: number };
-  preferBottom: boolean;
-  onChangeTone: (noteId: string, tone: PaperTone) => void;
-  onStartEdit: (noteId: string) => void;
-  onStopEdit: (noteId: string) => void;
-  onTogglePin: (noteId: string) => void;
-  onInsertChecklist: (noteId: string) => void;
-  onInsertDiagram: (noteId: string) => void;
-  onPeel: (noteId: string) => void;
-  onDuplicate: (noteId: string) => void;
-  onDelete: (noteId: string) => void;
-}
-
-/**
- * Viewport-clamped floating contextual toolbar for the selected note.
- * Always stays within `[8px .. vw-8px]` horizontally and safely clear of top/bottom HUD chrome,
- * and renders above freehand ink strokes (`z-index: 36`).
- */
-export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
-  note,
-  editing,
-  isClustered,
-  anchorRect,
-  viewport,
-  preferBottom,
-  onChangeTone,
-  onStartEdit,
-  onStopEdit,
-  onTogglePin,
-  onInsertChecklist,
-  onInsertDiagram,
-  onPeel,
-  onDuplicate,
-  onDelete,
-}: SelectedNoteToolbarProps) {
-  const toolbarRef = React.useRef<HTMLDivElement | null>(null);
-  const [measuredWidth, setMeasuredWidth] = React.useState(392);
-
-  React.useLayoutEffect(() => {
-    const el = toolbarRef.current;
-    if (!el) return;
-    const w = Math.ceil(el.getBoundingClientRect().width);
-    if (w > 40 && Math.abs(w - measuredWidth) > 2) {
-      setMeasuredWidth(w);
-    }
-  }, [isClustered, note.text, measuredWidth]);
-
-  const isDiagramCode = noteHasPeleDiagram(note.text);
-  const margin = 8;
-  const topSafe = 66;
-  const bottomSafe = viewport.height - 104;
-  const barH = 42;
-  const gap = 10;
-
-  const canPlaceAbove = anchorRect.top - gap - barH >= topSafe;
-  const canPlaceBelow = anchorRect.bottom + gap + barH <= bottomSafe;
-  const side: "top" | "bottom" =
-    preferBottom && canPlaceBelow
-      ? "bottom"
-      : canPlaceAbove
-        ? "top"
-        : canPlaceBelow
-          ? "bottom"
-          : "top";
-
-  const rawTop = side === "top" ? anchorRect.top - gap - barH : anchorRect.bottom + gap;
-  const clampedTop = Math.max(topSafe, Math.min(bottomSafe - barH, Math.round(rawTop)));
-
-  const effectiveWidth = Math.min(measuredWidth, Math.max(120, viewport.width - margin * 2));
-  const rawLeft = anchorRect.left + anchorRect.width * 0.5 - effectiveWidth * 0.5;
-  const clampedLeft = Math.max(
-    margin,
-    Math.min(viewport.width - margin - effectiveWidth, Math.round(rawLeft)),
-  );
-
-  const tooltipSide = side === "bottom" ? "bottom" : "top";
-  const preventToolbarBlur = (e: React.PointerEvent | React.MouseEvent) => {
-    e.stopPropagation();
-    if (editing) {
-      e.preventDefault();
-    }
-  };
-
-  return (
-    <div
-      className="wereqet-note-toolbar-layer"
-      style={{
-        transform: `translate3d(${clampedLeft}px, ${clampedTop}px, 0)`,
-      }}
-    >
-      <div ref={toolbarRef} style={{ display: "inline-flex" }}>
-        <Toolbar
-          className="wereqet-note-toolbar"
-          data-side={side}
-          aria-label="Note formatting and actions"
-          orientation="horizontal"
-          onPointerDown={preventToolbarBlur}
-          onMouseDown={preventToolbarBlur}
-          onDoubleClick={(e) => e.stopPropagation()}
-        >
-          {PAPER_TONES.map((tone) => (
-            <NoteToolTip key={tone.id} label={`${tone.label} paper`} side={tooltipSide}>
-              <ToolbarButton
-                className="wereqet-swatch"
-                aria-label={`${tone.label} paper`}
-                aria-pressed={note.tone === tone.id}
-                onClick={() => onChangeTone(note.id, tone.id)}
-              >
-                <span
-                  className="wereqet-swatch-dot"
-                  style={{ backgroundColor: `var(--tone-${tone.id})` }}
-                  aria-hidden="true"
-                />
-              </ToolbarButton>
-            </NoteToolTip>
-          ))}
-
-          <ToolbarSeparator className="wereqet-hud-sep" />
-
-          <NoteToolTip label={editing ? "Finish editing" : "Edit text"} side={tooltipSide}>
-            <ToolbarButton
-              className="wereqet-note-tool-btn"
-              aria-label="Edit note text"
-              aria-pressed={editing}
-              onClick={() => {
-                if (editing) {
-                  onStopEdit(note.id);
-                } else {
-                  onStartEdit(note.id);
-                }
-              }}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M12 20h9" />
-                <path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" />
-              </svg>
-            </ToolbarButton>
-          </NoteToolTip>
-
-          <NoteToolTip label={note.pinned ? "Unpin note (P)" : "Pin note to desk (P)"} side={tooltipSide}>
-            <ToolbarButton
-              className="wereqet-note-tool-btn"
-              aria-label="Pin note to desk"
-              aria-pressed={note.pinned}
-              onClick={() => onTogglePin(note.id)}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M12 17v5" />
-                <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
-              </svg>
-            </ToolbarButton>
-          </NoteToolTip>
-
-          <NoteToolTip label="Add checklist item" side={tooltipSide}>
-            <ToolbarButton
-              className="wereqet-note-tool-btn"
-              aria-label="Add checklist item"
-              onClick={() => onInsertChecklist(note.id)}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="3" y="5" width="6" height="6" rx="1" />
-                <path d="m4.5 8 1 1 2-2" />
-                <path d="M13 8h8" />
-                <path d="M13 16h8" />
-                <rect x="3" y="13" width="6" height="6" rx="1" />
-              </svg>
-            </ToolbarButton>
-          </NoteToolTip>
-
-          {!isDiagramCode ? (
-            <NoteToolTip label="Insert Pele diagram" side={tooltipSide}>
-              <ToolbarButton
-                className="wereqet-note-tool-btn"
-                aria-label="Insert Pele diagram"
-                onClick={() => onInsertDiagram(note.id)}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="2" y="8" width="6" height="8" rx="1.5" />
-                  <rect x="16" y="3" width="6" height="6" rx="1.5" />
-                  <rect x="16" y="15" width="6" height="6" rx="1.5" />
-                  <path d="M8 12h4v-6h4" />
-                  <path d="M12 12v6h4" />
-                </svg>
-              </ToolbarButton>
-            </NoteToolTip>
-          ) : null}
-
-          {isClustered ? (
-            <NoteToolTip label="Peel free (E or Alt+drag)" side={tooltipSide}>
-              <ToolbarButton
-                className="wereqet-note-tool-btn"
-                aria-label="Peel note from cluster"
-                onClick={() => onPeel(note.id)}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M9 15 3 21" />
-                  <path d="M15 3h6v6" />
-                  <path d="m21 3-7 7" />
-                  <path d="M3 16v5h5" />
-                </svg>
-              </ToolbarButton>
-            </NoteToolTip>
-          ) : null}
-
-          <NoteToolTip label="Duplicate note" side={tooltipSide}>
-            <ToolbarButton
-              className="wereqet-note-tool-btn"
-              aria-label="Duplicate note"
-              onClick={() => onDuplicate(note.id)}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="8" y="8" width="12" height="12" rx="2" />
-                <path d="M4 16V6a2 2 0 0 1 2-2h10" />
-              </svg>
-            </ToolbarButton>
-          </NoteToolTip>
-
-          <NoteToolTip label="Delete note" side={tooltipSide}>
-            <ToolbarButton
-              className="wereqet-note-tool-btn"
-              data-danger="true"
-              aria-label="Delete note"
-              onClick={() => onDelete(note.id)}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M3 6h18" />
-                <path d="M8 6V4h8v2" />
-                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-              </svg>
-            </ToolbarButton>
-          </NoteToolTip>
-        </Toolbar>
-      </div>
-    </div>
   );
 });
 
@@ -464,16 +219,12 @@ export const NoteCard = React.memo(function NoteCard({
   );
 
   const segments = React.useMemo(() => parseNoteSegments(note.text), [note.text]);
-  const hasDiagram = React.useMemo(
-    () => segments.some((s) => s.kind === "diagram"),
-    [segments],
-  );
   const diagramBlocks = React.useMemo(
     () => segments.filter((s) => s.kind === "diagram"),
     [segments],
   );
+  const hasDiagram = diagramBlocks.length > 0;
 
-  // Auto-focus & auto-grow textarea when entering edit mode
   React.useEffect(() => {
     if (!editing) return;
     const raf = window.requestAnimationFrame(() => {
@@ -511,10 +262,13 @@ export const NoteCard = React.memo(function NoteCard({
   );
 
   const handleArticleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (editing) return;
-    if (e.target !== articleRef.current) return;
+    if (editing || e.target !== articleRef.current) return;
 
-    if (pendingConnectFromId && pendingConnectFromId !== note.id && (e.key === "Enter" || e.key === " ")) {
+    if (
+      pendingConnectFromId &&
+      pendingConnectFromId !== note.id &&
+      (e.key === "Enter" || e.key === " ")
+    ) {
       e.preventDefault();
       e.stopPropagation();
       onKeyboardConnect(note.id);
@@ -573,15 +327,7 @@ export const NoteCard = React.memo(function NoteCard({
   };
 
   const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      onStopEdit(note.id);
-      articleRef.current?.focus();
-      return;
-    }
-
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+    if (e.key === "Escape" || ((e.metaKey || e.ctrlKey) && e.key === "Enter")) {
       e.preventDefault();
       e.stopPropagation();
       onStopEdit(note.id);
@@ -592,32 +338,22 @@ export const NoteCard = React.memo(function NoteCard({
     if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
       const ta = e.currentTarget;
       const start = ta.selectionStart;
-      const end = ta.selectionEnd;
-      if (start === end) {
+      if (start === ta.selectionEnd) {
         const value = ta.value;
         const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-        const currentLine = value.slice(lineStart, start);
-        const match = CHECK_LINE_RE.exec(currentLine);
+        const match = CHECK_LINE_RE.exec(value.slice(lineStart, start));
         if (match) {
           e.preventDefault();
           const hasContent = match[4].trim().length > 0;
-          if (!hasContent) {
-            const nextValue = value.slice(0, lineStart) + value.slice(end);
-            onChangeText(note.id, nextValue);
-            window.requestAnimationFrame(() => {
-              ta.selectionStart = lineStart;
-              ta.selectionEnd = lineStart;
-            });
-          } else {
-            const insert = "\n- [ ] ";
-            const nextValue = value.slice(0, start) + insert + value.slice(end);
-            const nextCaret = start + insert.length;
-            onChangeText(note.id, nextValue);
-            window.requestAnimationFrame(() => {
-              ta.selectionStart = nextCaret;
-              ta.selectionEnd = nextCaret;
-            });
-          }
+          const nextValue = hasContent
+            ? value.slice(0, start) + "\n- [ ] " + value.slice(start)
+            : value.slice(0, lineStart) + value.slice(start);
+          const nextCaret = hasContent ? start + 7 : lineStart;
+          onChangeText(note.id, nextValue);
+          window.requestAnimationFrame(() => {
+            ta.selectionStart = nextCaret;
+            ta.selectionEnd = nextCaret;
+          });
         }
       }
     }
@@ -625,7 +361,6 @@ export const NoteCard = React.memo(function NoteCard({
 
   const firstLine = note.text.split("\n")[0]?.trim() || "Empty note";
   const accessibleName = firstLine.length > 48 ? `${firstLine.slice(0, 48)}…` : firstLine;
-  const isDiagramCode = hasDiagram || noteHasPeleDiagram(note.text);
   const initialTransform = `translate(${Math.round(note.x)}px, ${Math.round(note.y)}px) rotate(${note.angle.toFixed(2)}deg)`;
 
   return (
@@ -643,7 +378,7 @@ export const NoteCard = React.memo(function NoteCard({
       data-editing={editing ? "true" : "false"}
       data-dragging={dragging ? "true" : "false"}
       data-pinned={note.pinned ? "true" : "false"}
-      data-has-diagram={isDiagramCode ? "true" : "false"}
+      data-has-diagram={hasDiagram ? "true" : "false"}
       data-stack-lead={collapsedStackCount > 1 ? "true" : "false"}
       data-hidden-stack={hiddenInStack ? "true" : "false"}
       data-connect-target={
@@ -678,7 +413,6 @@ export const NoteCard = React.memo(function NoteCard({
     >
       {note.pinned ? <span className="wereqet-pinhead" aria-hidden="true" /> : null}
 
-      {/* Elastic Connector port (drag or press Enter/click to link another note) */}
       {!editing && !dragging && !hiddenInStack ? (
         <button
           type="button"
@@ -696,16 +430,12 @@ export const NoteCard = React.memo(function NoteCard({
           }}
           onClick={(e) => {
             e.stopPropagation();
-            // Keyboard activation (detail === 0) starts/toggles click-to-link mode
-            if (e.detail === 0) {
-              onKeyboardConnect(note.id);
-            }
+            if (e.detail === 0) onKeyboardConnect(note.id);
           }}
           onDoubleClick={(e) => e.stopPropagation()}
         />
       ) : null}
 
-      {/* Drag- or keyboard-to-resize lower-right edge handle */}
       {!dragging && !hiddenInStack ? (
         <div
           className="wereqet-resize-handle"
@@ -738,28 +468,26 @@ export const NoteCard = React.memo(function NoteCard({
 
       {editing ? (
         <div className="wereqet-note-editor">
-          {/* Live stacked Pele SVG preview updating synchronously on every keystroke */}
           {diagramBlocks.length > 0 ? (
             <div
               className="wereqet-pele-live-preview"
               onPointerDown={(e) => e.stopPropagation()}
             >
-              {diagramBlocks.map((seg) =>
-                seg.kind === "diagram" ? (
-                  <PeleDiagramBlock
-                    key={seg.key}
-                    code={seg.code}
-                    idPrefix={`pele_${note.id}_live_${seg.key}`}
-                  />
-                ) : null,
-              )}
+              {diagramBlocks.map((seg) => (
+                <PeleDiagramBlock
+                  key={seg.key}
+                  code={seg.code}
+                  idPrefix={`pele_${note.id}_live_${seg.key}`}
+                  live
+                />
+              ))}
             </div>
           ) : null}
 
           <textarea
             ref={textareaRef}
             className="wereqet-note-textarea"
-            data-code={isDiagramCode ? "true" : "false"}
+            data-code={hasDiagram ? "true" : "false"}
             value={note.text}
             aria-label="Edit paper note text"
             placeholder="Write a thought… (- [ ] for checklists, ```mermaid for diagrams)"
@@ -783,12 +511,7 @@ export const NoteCard = React.memo(function NoteCard({
                 />
               ) : (
                 <React.Fragment key={`t_${idx}`}>
-                  {renderPlainTextBlock(
-                    seg.text,
-                    seg.startLine,
-                    note.id,
-                    handleToggleCheckbox,
-                  )}
+                  {renderPlainTextBlock(seg.text, seg.startLine, note.id, handleToggleCheckbox)}
                 </React.Fragment>
               ),
             )

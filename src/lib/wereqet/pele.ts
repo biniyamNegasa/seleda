@@ -1,4 +1,6 @@
-import { detectType, render as peleRender, type DiagramType } from "pele";
+import type { DiagramType } from "pele";
+
+type PeleModule = typeof import("pele");
 
 export type NoteSegment =
   | { kind: "text"; text: string; startLine: number }
@@ -6,7 +8,7 @@ export type NoteSegment =
 
 export type PeleRenderOutput =
   | { ok: true; svg: string; width: number; height: number; type: DiagramType }
-  | { ok: false; error: string };
+  | { ok: false; error: string; pending?: boolean };
 
 const FENCE_OPEN_RE = /^```(?:mermaid|pele)\s*$/i;
 const FENCE_CLOSE_RE = /^```\s*$/;
@@ -16,6 +18,74 @@ export const MAX_PELE_DIAGRAM_LINES = 120;
 const RENDER_CACHE_MAX = 120;
 
 const renderCache = new Map<string, PeleRenderOutput>();
+
+let loadedPele: PeleModule | null = null;
+let peleLoadPromise: Promise<PeleModule> | null = null;
+
+/** Lazily loads the `pele` diagram compiler chunk once and caches it for synchronous renders. */
+export function preloadPele(): Promise<PeleModule> {
+  if (loadedPele) return Promise.resolve(loadedPele);
+  if (!peleLoadPromise) {
+    peleLoadPromise = import("pele").then((mod) => {
+      loadedPele = mod;
+      return mod;
+    });
+  }
+  return peleLoadPromise;
+}
+
+export function isPeleLoaded(): boolean {
+  return loadedPele !== null;
+}
+
+/**
+ * Lightweight zero-dependency detector matching Pele's supported Mermaid diagram headers,
+ * so plain-text boards never pay to bundle or parse the full `pele` compiler upfront.
+ */
+const STANDALONE_DIAGRAM_PATTERNS: readonly RegExp[] = [
+  /^\s*(?:flowchart-elk|flowchart|graph)\b/,
+  /^\s*sequenceDiagram\b/,
+  /^\s*classDiagram\b/,
+  /^\s*stateDiagram(?:-v2)?\b/,
+  /^\s*erDiagram\b/,
+  /^\s*gantt\b/,
+  /^\s*pie\b/,
+  /^\s*mindmap\b/,
+  /^\s*timeline\b/,
+  /^\s*gitGraph\b/,
+  /^\s*journey\b/,
+  /^\s*quadrantChart\b/,
+  /^\s*requirement(?:Diagram)?\b/,
+  /^\s*(?:C4Context|C4Container|C4Component|C4Dynamic|C4Deployment)\b/,
+  /^\s*(?:sankey|packet|xychart|block|ishikawa|architecture|kanban|treemap|eventmodeling|info)(?:-beta)?\b/i,
+  /^\s*(?:agentflow|swimlane|treeView|radar|venn|wardley|cynefin|usecase|railroad(?:-(?:ebnf|abnf|peg))?)-beta\b/i,
+];
+
+function stripLeadingCommentsAndFrontmatter(text: string): string {
+  let s = text.trimStart();
+  if (s.startsWith("---")) {
+    const end = s.indexOf("\n---", 3);
+    if (end !== -1) s = s.slice(end + 4).trimStart();
+  }
+  while (s.startsWith("%%")) {
+    const nl = s.indexOf("\n");
+    s = nl === -1 ? "" : s.slice(nl + 1).trimStart();
+  }
+  return s;
+}
+
+function looksLikeStandaloneDiagram(text: string): boolean {
+  const cleaned = stripLeadingCommentsAndFrontmatter(text);
+  if (!cleaned) return false;
+  if (loadedPele) {
+    try {
+      return loadedPele.detectType(text) !== null;
+    } catch {
+      return false;
+    }
+  }
+  return STANDALONE_DIAGRAM_PATTERNS.some((re) => re.test(cleaned));
+}
 
 function sanitizeIdPrefix(prefix: string): string {
   const clean = prefix.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
@@ -54,20 +124,15 @@ const DISALLOWED_SVG_TAGS = new Set([
  * unsafe CSS expressions while preserving safe static Pele vector markup.
  */
 export function sanitizePeleSvg(rawSvg: string): string {
-  if (!rawSvg || !rawSvg.trimStart().startsWith("<svg")) {
-    return "";
-  }
+  if (!rawSvg || !rawSvg.trimStart().startsWith("<svg")) return "";
 
-  // Strip XML processing instructions, DOCTYPE, CDATA, comments
   let out = rawSvg
     .replace(/<\?[\s\S]*?\?>/g, "")
     .replace(/<!DOCTYPE[\s\S]*?>/gi, "")
     .replace(/<!--[\s\S]*?-->/g, "");
 
-  // Remove any disallowed paired tags and their contents completely (except <a> where we unwrap or strip)
   for (const tag of DISALLOWED_SVG_TAGS) {
     if (tag === "a") {
-      // Unwrap <a>...</a> so visible node shapes/labels remain without clickable navigation
       out = out.replace(/<a\b[^>]*>/gi, "").replace(/<\/a>/gi, "");
       continue;
     }
@@ -76,7 +141,6 @@ export function sanitizePeleSvg(rawSvg: string): string {
     out = out.replace(pairRe, "").replace(selfRe, "");
   }
 
-  // Sanitize attributes on remaining tags
   out = out.replace(/<([a-zA-Z][a-zA-Z0-9:-]*)(\s[^>]*?)?(\s*\/?)>/g, (_full, tagName, attrs, close) => {
     const lowerTag = String(tagName).toLowerCase();
     if (DISALLOWED_SVG_TAGS.has(lowerTag)) return "";
@@ -90,7 +154,6 @@ export function sanitizePeleSvg(rawSvg: string): string {
       const lowerName = name.toLowerCase();
       const rawVal = m[2] ?? m[3] ?? m[4] ?? "";
 
-      // Drop all event handlers and hyperlink/resource attributes
       if (
         lowerName.startsWith("on") ||
         lowerName === "href" ||
@@ -102,7 +165,6 @@ export function sanitizePeleSvg(rawSvg: string): string {
         continue;
       }
 
-      // Drop dangerous URI schemes or CSS injection vectors in any attribute value
       const normalized = rawVal.replace(/[\u0000-\u0020]+/g, "").toLowerCase();
       if (
         normalized.includes("javascript:") ||
@@ -115,12 +177,10 @@ export function sanitizePeleSvg(rawSvg: string): string {
         continue;
       }
 
-      const escapedVal = rawVal.replace(/"/g, "&quot;");
-      safeAttrs.push(`${name}="${escapedVal}"`);
+      safeAttrs.push(`${name}="${rawVal.replace(/"/g, "&quot;")}"`);
     }
 
-    const joined = safeAttrs.length > 0 ? ` ${safeAttrs.join(" ")}` : "";
-    return `<${tagName}${joined}${close}>`;
+    return `<${tagName}${safeAttrs.length > 0 ? ` ${safeAttrs.join(" ")}` : ""}${close}>`;
   });
 
   return out;
@@ -132,9 +192,7 @@ export function sanitizePeleSvg(rawSvg: string): string {
  * and standalone notes whose text starts with a valid Mermaid/Pele diagram declaration.
  */
 export function parseNoteSegments(text: string): NoteSegment[] {
-  if (!text.trim()) {
-    return [{ kind: "text", text, startLine: 0 }];
-  }
+  if (!text.trim()) return [{ kind: "text", text, startLine: 0 }];
 
   const lines = text.split("\n");
   const segments: NoteSegment[] = [];
@@ -146,11 +204,7 @@ export function parseNoteSegments(text: string): NoteSegment[] {
 
   const flushText = () => {
     if (textBuf.length > 0) {
-      segments.push({
-        kind: "text",
-        text: textBuf.join("\n"),
-        startLine: textStartLine,
-      });
+      segments.push({ kind: "text", text: textBuf.join("\n"), startLine: textStartLine });
       textBuf = [];
     }
   };
@@ -166,13 +220,7 @@ export function parseNoteSegments(text: string): NoteSegment[] {
 
     if (inFence && FENCE_CLOSE_RE.test(line.trim())) {
       const code = fenceBuf.join("\n").trim();
-      if (code) {
-        segments.push({
-          kind: "diagram",
-          code,
-          key: `d${diagramCount++}`,
-        });
-      }
+      if (code) segments.push({ kind: "diagram", code, key: `d${diagramCount++}` });
       inFence = false;
       fenceBuf = [];
       textStartLine = i + 1;
@@ -182,36 +230,22 @@ export function parseNoteSegments(text: string): NoteSegment[] {
     if (inFence) {
       fenceBuf.push(line);
     } else {
-      if (textBuf.length === 0) {
-        textStartLine = i;
-      }
+      if (textBuf.length === 0) textStartLine = i;
       textBuf.push(line);
     }
   }
 
-  // Handle unclosed fence while the user is actively typing
   if (inFence) {
     const code = fenceBuf.join("\n").trim();
-    if (code) {
-      segments.push({
-        kind: "diagram",
-        code,
-        key: `d${diagramCount++}`,
-      });
-    }
+    if (code) segments.push({ kind: "diagram", code, key: `d${diagramCount++}` });
   } else {
     flushText();
   }
 
-  // If no fenced blocks were found, check if the entire note is raw Mermaid/Pele syntax
   if (diagramCount === 0) {
     const trimmed = text.trim();
-    try {
-      if (detectType(trimmed) !== null) {
-        return [{ kind: "diagram", code: trimmed, key: "d0" }];
-      }
-    } catch {
-      // Ignore detection errors
+    if (looksLikeStandaloneDiagram(trimmed)) {
+      return [{ kind: "diagram", code: trimmed, key: "d0" }];
     }
   }
 
@@ -224,35 +258,30 @@ export function noteHasPeleDiagram(text: string): boolean {
 
 export function renderPeleDiagram(code: string, idPrefix = "pele"): PeleRenderOutput {
   const trimmed = code.trim();
-  if (!trimmed) {
-    return { ok: false, error: "Empty diagram" };
-  }
+  if (!trimmed) return { ok: false, error: "Empty diagram" };
   if (trimmed.length > MAX_PELE_DIAGRAM_CHARS) {
-    return {
-      ok: false,
-      error: `Diagram exceeds ${MAX_PELE_DIAGRAM_CHARS} character safety limit`,
-    };
+    return { ok: false, error: `Diagram exceeds ${MAX_PELE_DIAGRAM_CHARS} character safety limit` };
   }
   if (trimmed.split("\n").length > MAX_PELE_DIAGRAM_LINES) {
-    return {
-      ok: false,
-      error: `Diagram exceeds ${MAX_PELE_DIAGRAM_LINES} line safety limit`,
-    };
+    return { ok: false, error: `Diagram exceeds ${MAX_PELE_DIAGRAM_LINES} line safety limit` };
   }
 
   const safePrefix = sanitizeIdPrefix(idPrefix);
   const cacheKey = `${safePrefix}\0${trimmed}`;
   const cached = renderCache.get(cacheKey);
   if (cached) {
-    // Refresh LRU order
     renderCache.delete(cacheKey);
     renderCache.set(cacheKey, cached);
     return cached;
   }
 
+  if (!loadedPele) {
+    return { ok: false, pending: true, error: "Loading diagram renderer…" };
+  }
+
   let output: PeleRenderOutput;
   try {
-    const res = peleRender(trimmed, {
+    const res = loadedPele.render(trimmed, {
       responsive: true,
       padding: 8,
       fontSize: 13,
@@ -262,17 +291,9 @@ export function renderPeleDiagram(code: string, idPrefix = "pele"): PeleRenderOu
       links: false,
     });
     const cleanSvg = sanitizePeleSvg(res.svg);
-    if (!cleanSvg) {
-      output = { ok: false, error: "Diagram produced empty SVG" };
-    } else {
-      output = {
-        ok: true,
-        svg: cleanSvg,
-        width: res.width,
-        height: res.height,
-        type: res.type,
-      };
-    }
+    output = cleanSvg
+      ? { ok: true, svg: cleanSvg, width: res.width, height: res.height, type: res.type }
+      : { ok: false, error: "Diagram produced empty SVG" };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Syntax incomplete";
     output = { ok: false, error: msg.split("\n")[0].slice(0, 120) };
@@ -284,6 +305,14 @@ export function renderPeleDiagram(code: string, idPrefix = "pele"): PeleRenderOu
   }
   renderCache.set(cacheKey, output);
   return output;
+}
+
+export async function renderPeleDiagramAsync(
+  code: string,
+  idPrefix = "pele",
+): Promise<PeleRenderOutput> {
+  await preloadPele();
+  return renderPeleDiagram(code, idPrefix);
 }
 
 /**
@@ -321,17 +350,24 @@ export function renderPeleDiagramForCanvas(
     }
   </style>`;
 
-  // Replace existing width/height attributes on opening <svg ...> (avoid duplicate XML attributes!)
   const w = Math.max(1, Math.ceil(res.width));
   const h = Math.max(1, Math.ceil(res.height));
   const withDims = res.svg.replace(/<svg\b([^>]*)>/, (_full, attrs: string) => {
     const stripped = attrs
       .replace(/\s+\bwidth\s*=\s*(?:"[^"]*"|'[^']*')/gi, "")
       .replace(/\s+\bheight\s*=\s*(?:"[^"]*"|'[^']*')/gi, "");
-    const hasXmlns = /\bxmlns\s*=/i.test(stripped);
-    const xmlnsAttr = hasXmlns ? "" : ' xmlns="http://www.w3.org/2000/svg"';
+    const xmlnsAttr = /\bxmlns\s*=/i.test(stripped) ? "" : ' xmlns="http://www.w3.org/2000/svg"';
     return `<svg${xmlnsAttr}${stripped} width="${w}" height="${h}">${styleBlock}`;
   });
 
   return { svg: withDims, width: res.width, height: res.height };
+}
+
+export async function renderPeleDiagramForCanvasAsync(
+  code: string,
+  paperFill: string,
+  isNight: boolean,
+): Promise<{ svg: string; width: number; height: number } | null> {
+  await preloadPele();
+  return renderPeleDiagramForCanvas(code, paperFill, isNight);
 }

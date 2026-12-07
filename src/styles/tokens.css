@@ -1,0 +1,130 @@
+@import "@fontsource-variable/geist/wght.css";
+@import "@fontsource-variable/geist-mono/wght.css";
+
+:root {
+  color-scheme: light dark;
+
+  --font-sans: "Geist Variable", "Noto Sans Ethiopic", "Kefa", "Ebrima", "Nyala", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;
+
+  /* Desk & HUD tokens via light-dark() so CSS follows <meta name="color-scheme"> cleanly */
+  --desk-bg: light-dark(#f5f1e8, #181613);
+  --desk-dot: light-dark(rgba(92, 78, 58, 0.14), rgba(235, 220, 196, 0.08));
+  --vignette-x: 18%;
+  --vignette-y: 12%;
+  --vignette-tint: light-dark(rgba(255, 250, 238, 0.65), rgba(255, 206, 138, 0.09));
+  --desk-vignette: radial-gradient(circle at var(--vignette-x) var(--vignette-y), var(--vignette-tint), transparent 62%);
+  --shadow-rgb: 58, 44, 28;
+
+  --ink-primary: light-dark(#241f1a, #f2ece1);
+  --ink-muted: light-dark(#6c6256, #a4998a);
+  --hud-surface: light-dark(rgba(250, 247, 240, 0.86), rgba(32, 28, 24, 0.86));
+  --hud-surface-solid: light-dark(#faf7f0, #231f1b);
+  --hud-hover: light-dark(rgba(92, 78, 58, 0.09), rgba(242, 236, 225, 0.1));
+  --hud-active: light-dark(rgba(184, 90, 58, 0.13), rgba(224, 139, 99, 0.18));
+  --hud-border: light-dark(rgba(64, 52, 38, 0.14), rgba(242, 236, 225, 0.14));
+  --hud-shadow: light-dark(0 2px 10px rgba(58, 44, 28, 0.08), 0 4px 16px rgba(8, 6, 4, 0.42));
+
+  --accent: light-dark(#b85a3a, #e08b63);
+  --accent-btn: light-dark(#a54c2e, #e08b63);
+  --accent-ink: light-dark(#fdf9f4, #1b1612);
+  --danger: light-dark(#a63b2d, #e07668);
+
+  --pin-hi: light-dark(#e8a484, #f4c1a6);
+  --pin-mid: light-dark(#b85a3a, #e08b63);
+  --pin-lo: light-dark(#7d361e, #944a2a);
+
+  --paper-ink: #241f1a;
+  --paper-ink-muted: #5a5045;
+
+  /* 6 Curated Matte Paper Tones */
+  --tone-parchment: light-dark(#fbf7ec, #e7decb);
+  --tone-parchment-border: rgba(82, 66, 44, 0.18);
+  --tone-butter: light-dark(#f7e8a4, #decb7f);
+  --tone-butter-border: rgba(128, 102, 24, 0.22);
+  --tone-terracotta: light-dark(#f2c6b4, #d8a38e);
+  --tone-terracotta-border: rgba(148, 72, 46, 0.22);
+  --tone-sage: light-dark(#cfe0c8, #afc5a6);
+  --tone-sage-border: rgba(56, 94, 52, 0.22);
+  --tone-slate: light-dark(#cddae6, #a9bccd);
+  --tone-slate-border: rgba(52, 78, 108, 0.22);
+  --tone-blush: light-dark(#edd2da, #d1aeb8);
+  --tone-blush-border: rgba(132, 64, 86, 0.22);
+
+  --paper-highlight: light-dark(rgba(255, 255, 255, 0.72), rgba(255, 250, 240, 0.34));
+  --inv-zoom: 1;
+
+  font-family: var(--font-sans);
+  font-synthesis: none;
+  color: var(--ink-primary);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark !important;
+  --vignette-x: 50%;
+  --vignette-y: 18%;
+  --shadow-rgb: 8, 6, 4;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light !important;
+  --vignette-x: 18%;
+  --vignette-y: 12%;
+  --shadow-rgb: 58, 44, 28;
+}
+
+.theme-icon-to-dark { display: inline-flex; }
+.theme-icon-to-light { display: none; }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-icon-to-dark { display: none; }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-icon-to-light { display: inline-flex; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --vignette-x: 50%;
+    --vignette-y: 18%;
+    --shadow-rgb: 8, 6, 4;
+  }
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-icon-to-dark { display: none; }
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-icon-to-light { display: inline-flex; }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--desk-bg);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, textarea { font: inherit; color: inherit; }
+
+:focus-visible {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.wereqet-shrink-0 { flex-shrink: 0; }
+.wereqet-flex-1 { flex: 1; min-width: 0; }
+.wereqet-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wereqet-inline-flex { display: inline-flex; }
+.wereqet-col { display: flex; flex-direction: column; gap: 2px; }
+.wereqet-ink-text { color: var(--ink-primary); }

@@ -8,6 +8,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
+import { Icon } from "./icons";
 
 interface ShortcutsDialogProps {
   open: boolean;
@@ -39,87 +40,31 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
 
 export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
   return (
-    <Dialog open={open} onOpenChange={(next) => onOpenChange(next)}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop className="wereqet-dialog-backdrop" />
       <DialogContent className="wereqet-dialog">
-        <div
-          style={{
-            display: "flex",
-            alignItems: "flex-start",
-            justifyContent: "space-between",
-            gap: "12px",
-            marginBottom: "10px",
-          }}
-        >
+        <div className="wereqet-dialog-header">
           <div>
-            <DialogTitle
-              style={{
-                margin: 0,
-                fontSize: "1.05rem",
-                fontWeight: 600,
-                letterSpacing: "-0.01em",
-              }}
-            >
-              Desk Guide &amp; Shortcuts
-            </DialogTitle>
-            <DialogDescription
-              style={{
-                margin: "4px 0 0",
-                fontSize: "0.84rem",
-                color: "var(--ink-muted)",
-                lineHeight: 1.45,
-              }}
-            >
-              Flick notes to glide them across the desk. Snap edges together or drop notes directly on top of each other to stick them into a cluster, press G to group by color, or give a firm tug to peel one free.
+            <DialogTitle className="wereqet-dialog-title">Desk Guide &amp; Shortcuts</DialogTitle>
+            <DialogDescription className="wereqet-dialog-desc">
+              Flick notes to glide them across the desk. Snap edges together or drop notes directly
+              on top of each other to stick them into a cluster, press G to group by color, or give
+              a firm tug to peel one free.
             </DialogDescription>
           </div>
-
           <DialogClose
             className="wereqet-hud-btn wereqet-hud-btn-icon"
             aria-label="Close shortcuts dialog"
           >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
+            <Icon name="close" size={16} />
           </DialogClose>
         </div>
 
-        <ul
-          style={{
-            listStyle: "none",
-            margin: "10px 0 0",
-            padding: 0,
-            display: "flex",
-            flexDirection: "column",
-            gap: "2px",
-          }}
-        >
+        <ul className="wereqet-shortcuts-list">
           {SHORTCUTS.map((item) => (
-            <li
-              key={item.label}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "12px",
-                padding: "5px 0",
-                borderBottom: "1px solid var(--hud-border)",
-                fontSize: "0.8rem",
-              }}
-            >
-              <span style={{ color: "var(--ink-primary)" }}>{item.label}</span>
-              <span style={{ display: "inline-flex", gap: "4px", flexShrink: 0 }}>
+            <li key={item.label} className="wereqet-shortcut-row">
+              <span className="wereqet-ink-text">{item.label}</span>
+              <span className="wereqet-shortcut-keys">
                 {item.keys.map((k) => (
                   <kbd key={k} className="wereqet-kbd">
                     {k}
@@ -130,18 +75,13 @@ export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
           ))}
         </ul>
 
-        <p
-          style={{
-            margin: "14px 0 0",
-            fontSize: "0.78rem",
-            color: "var(--ink-muted)",
-            lineHeight: 1.45,
-          }}
-        >
-          Tip: Start any line with <code style={{ fontFamily: "var(--font-mono)" }}>- [ ] </code> to
-          create an interactive checklist item (pressing Enter auto-continues). Everything auto-saves locally in your browser.
+        <p className="wereqet-dialog-tip">
+          Tip: Start any line with <code>- [ ] </code> to create an interactive checklist item
+          (pressing Enter auto-continues). Everything auto-saves locally in your browser.
         </p>
       </DialogContent>
     </Dialog>
   );
 }
+
+export default ShortcutsDialog;

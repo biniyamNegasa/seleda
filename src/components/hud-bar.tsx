@@ -1,32 +1,14 @@
 "use client";
 
 import * as React from "react";
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-} from "@ui-sdk/react/menu";
-import {
-  Toolbar,
-  ToolbarButton,
-  ToolbarSeparator,
-} from "@ui-sdk/react/toolbar";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
+import { Toolbar, ToolbarButton, ToolbarSeparator } from "@ui-sdk/react/toolbar";
 import { Toggle } from "@ui-sdk/react/toggle";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipShortcut,
-  TooltipTrigger,
-} from "@ui-sdk/react/tooltip";
+import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { DESK_TEMPLATES, type TemplateId } from "../lib/wereqet/templates";
-import {
-  INK_COLORS,
-  type Board,
-  type InkColor,
-} from "../lib/wereqet/types";
+import { INK_COLORS, type Board, type InkColor } from "../lib/wereqet/types";
 import { BoardSwitcher } from "./board-switcher";
+import { BrandMark, Icon } from "./icons";
 
 export type InkToolMode = "off" | "pen" | "eraser";
 
@@ -80,12 +62,7 @@ function HudTooltip({
       <TooltipTrigger render={children} />
       <TooltipContent className="wereqet-tooltip" side={side} sideOffset={8}>
         <span>{label}</span>
-        {shortcut ? (
-          <TooltipShortcut
-            className="wereqet-tooltip-shortcut"
-            shortcut={shortcut}
-          />
-        ) : null}
+        {shortcut ? <TooltipShortcut className="wereqet-tooltip-shortcut" shortcut={shortcut} /> : null}
       </TooltipContent>
     </Tooltip>
   );
@@ -129,43 +106,9 @@ export function HudBar({
   return (
     <>
       <header className="wereqet-hud-top">
-        {/* Top-Left: Wordmark + Multi-board Switcher */}
         <div className="wereqet-hud-pill">
           <h1 className="wereqet-brand">
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
-              style={{ flexShrink: 0 }}
-            >
-              <rect
-                x="3.5"
-                y="5"
-                width="13"
-                height="14"
-                rx="2"
-                transform="rotate(-7 10 12)"
-                fill="#f7e8a4"
-                stroke="currentColor"
-                strokeOpacity="0.32"
-                strokeWidth="1.4"
-              />
-              <rect
-                x="7.5"
-                y="5.5"
-                width="13"
-                height="14"
-                rx="2"
-                transform="rotate(4 14 12.5)"
-                fill="#fbf7ec"
-                stroke="currentColor"
-                strokeOpacity="0.45"
-                strokeWidth="1.4"
-              />
-              <circle cx="14.2" cy="8.4" r="1.6" fill="var(--accent)" />
-            </svg>
+            <BrandMark />
             <span className="wereqet-brand-text">Wereqet</span>
             <span className="wereqet-brand-am" lang="am">
               ወረቀት
@@ -186,7 +129,6 @@ export function HudBar({
           />
         </div>
 
-        {/* Top-Right: Search, Share/Export, Theme, Sound, Help */}
         <div className="wereqet-hud-pill">
           <input
             ref={fileInputRef}
@@ -211,40 +153,13 @@ export function HudBar({
               aria-label="Search and jump to note"
               onClick={onOpenSearch}
             >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="8" />
-                <path d="m21 21-4.3-4.3" />
-              </svg>
+              <Icon name="search" />
             </button>
           </HudTooltip>
 
           <Menu>
             <MenuTrigger className="wereqet-hud-btn" aria-label="Share and export board">
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-                <polyline points="16 6 12 2 8 6" />
-                <line x1="12" x2="12" y1="2" y2="15" />
-              </svg>
+              <Icon name="share" />
               <span className="wereqet-btn-label-sm">Share</span>
             </MenuTrigger>
 
@@ -283,43 +198,11 @@ export function HudBar({
               onClick={onToggleTheme}
             >
               <span className="theme-icon-to-dark">
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-                </svg>
+                <Icon name="moon" />
                 <span className="visually-hidden">Switch to Night lamp theme</span>
               </span>
               <span className="theme-icon-to-light">
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2" />
-                  <path d="M12 20v2" />
-                  <path d="m4.93 4.93 1.41 1.41" />
-                  <path d="m17.66 17.66 1.41 1.41" />
-                  <path d="M2 12h2" />
-                  <path d="M20 12h2" />
-                  <path d="m6.34 17.66-1.41 1.41" />
-                  <path d="m19.07 4.93-1.41 1.41" />
-                </svg>
+                <Icon name="sun" />
                 <span className="visually-hidden">Switch to Daylight theme</span>
               </span>
             </button>
@@ -333,39 +216,7 @@ export function HudBar({
               aria-pressed={!muted}
               onClick={onToggleMute}
             >
-              {muted ? (
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
-                  <line x1="22" x2="16" y1="9" y2="15" />
-                  <line x1="16" x2="22" y1="9" y2="15" />
-                </svg>
-              ) : (
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
-                  <path d="M16 9a5 5 0 0 1 0 6" />
-                  <path d="M19.364 18.364a9 9 0 0 0 0-12.728" />
-                </svg>
-              )}
+              <Icon name={muted ? "volume-off" : "volume-on"} />
             </button>
           </HudTooltip>
 
@@ -376,35 +227,15 @@ export function HudBar({
               aria-label="Keyboard shortcuts and desk guide"
               onClick={onOpenShortcuts}
             >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                <path d="M12 17h.01" />
-              </svg>
+              <Icon name="help" />
             </button>
           </HudTooltip>
         </div>
       </header>
 
-      {/* Bottom-Center Quiet Dock */}
       <nav className="wereqet-hud-bottom" aria-label="Desk controls">
-        {/* Contextual Ink Pen Controls — visible only while drawing/erasing */}
         {inkMode !== "off" ? (
-          <div
-            className="wereqet-hud-pill"
-            role="toolbar"
-            aria-label="Ink pen controls"
-          >
+          <div className="wereqet-hud-pill" role="toolbar" aria-label="Ink pen controls">
             {INK_COLORS.map((c) => (
               <button
                 key={c.id}
@@ -429,8 +260,7 @@ export function HudBar({
 
             <button
               type="button"
-              className="wereqet-hud-btn"
-              style={{ minHeight: "28px", padding: "0 9px", fontSize: "0.75rem" }}
+              className="wereqet-hud-btn wereqet-hud-btn-sm"
               aria-pressed={inkMode === "eraser"}
               onClick={() => onSetInkMode(inkMode === "eraser" ? "pen" : "eraser")}
             >
@@ -440,13 +270,7 @@ export function HudBar({
             {strokeCount > 0 ? (
               <button
                 type="button"
-                className="wereqet-hud-btn"
-                style={{
-                  minHeight: "28px",
-                  padding: "0 9px",
-                  fontSize: "0.75rem",
-                  color: "var(--danger)",
-                }}
+                className="wereqet-hud-btn wereqet-hud-btn-sm wereqet-hud-btn-danger"
                 onClick={onClearInk}
               >
                 Clear
@@ -455,8 +279,7 @@ export function HudBar({
 
             <button
               type="button"
-              className="wereqet-hud-btn"
-              style={{ minHeight: "28px", padding: "0 9px", fontSize: "0.75rem" }}
+              className="wereqet-hud-btn wereqet-hud-btn-sm"
               onClick={() => onSetInkMode("off")}
             >
               Done
@@ -464,57 +287,20 @@ export function HudBar({
           </div>
         ) : null}
 
-        <Toolbar
-          className="wereqet-hud-pill"
-          aria-label="Desk actions"
-          orientation="horizontal"
-        >
+        <Toolbar className="wereqet-hud-pill" aria-label="Desk actions" orientation="horizontal">
           <HudTooltip label="New paper note" shortcut="N" side="top">
-            <ToolbarButton
-              className="wereqet-hud-btn wereqet-hud-btn-primary"
-              onClick={onAddNote}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M5 12h14" />
-                <path d="M12 5v14" />
-              </svg>
+            <ToolbarButton className="wereqet-hud-btn wereqet-hud-btn-primary" onClick={onAddNote}>
+              <Icon name="plus" size={14} strokeWidth={2.3} />
               <span>Note</span>
             </ToolbarButton>
           </HudTooltip>
 
-          {/* Templates Menu (Pele Diagrams + Starter Clusters) */}
           <Menu>
             <MenuTrigger
               className="wereqet-hud-btn"
               aria-label="Templates: insert diagram or note"
             >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="2" y="8" width="6" height="8" rx="1.5" />
-                <rect x="16" y="3" width="6" height="6" rx="1.5" />
-                <rect x="16" y="15" width="6" height="6" rx="1.5" />
-                <path d="M8 12h4v-6h4" />
-                <path d="M12 12v6h4" />
-              </svg>
+              <Icon name="diagram" />
               <span className="wereqet-btn-label-sm">Templates</span>
             </MenuTrigger>
 
@@ -525,11 +311,9 @@ export function HudBar({
                   className="wereqet-menu-item"
                   onSelect={() => onInsertTemplate(tpl.id)}
                 >
-                  <span style={{ display: "flex", flexDirection: "column", gap: "1px" }}>
+                  <span className="wereqet-col">
                     <span>{tpl.label}</span>
-                    <span style={{ fontSize: "0.7rem", color: "var(--ink-muted)" }}>
-                      {tpl.description}
-                    </span>
+                    <span className="wereqet-tpl-desc">{tpl.description}</span>
                   </span>
                   <span className="wereqet-mono-tag">{tpl.badge}</span>
                 </MenuItem>
@@ -546,19 +330,7 @@ export function HudBar({
               onPressedChange={(next) => onSetInkMode(next ? "pen" : "off")}
               aria-label="Desk ink pen"
             >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-              </svg>
+              <Icon name="pen" />
               <span className="wereqet-btn-label-sm">Ink</span>
             </Toggle>
           </HudTooltip>
@@ -569,22 +341,7 @@ export function HudBar({
               onClick={onGroupByColor}
               aria-label="Group loose notes by color"
             >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="3" y="3" width="7" height="7" rx="1.5" />
-                <rect x="14" y="3" width="7" height="7" rx="1.5" />
-                <rect x="3" y="14" width="7" height="7" rx="1.5" />
-                <rect x="14" y="14" width="7" height="7" rx="1.5" />
-              </svg>
+              <Icon name="group" />
               <span className="wereqet-btn-label-sm">Group</span>
             </ToolbarButton>
           </HudTooltip>
@@ -597,32 +354,17 @@ export function HudBar({
               aria-label="Zoom out"
               onClick={onZoomOut}
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M5 12h14" />
-              </svg>
+              <Icon name="minus" size={14} />
             </ToolbarButton>
           </HudTooltip>
 
           <HudTooltip label="Reset & fit view" shortcut="0" side="top">
             <ToolbarButton
-              className="wereqet-hud-btn"
+              className="wereqet-hud-btn wereqet-hud-btn-zoom"
               onClick={onResetView}
               aria-label={`${Math.round(zoom * 100)}% zoom — reset and fit view`}
-              style={{ minWidth: "52px", padding: "0 6px" }}
             >
-              <span className="wereqet-mono-tag" style={{ color: "var(--ink-primary)" }}>
-                {Math.round(zoom * 100)}%
-              </span>
+              <span className="wereqet-mono-tag wereqet-ink-text">{Math.round(zoom * 100)}%</span>
             </ToolbarButton>
           </HudTooltip>
 
@@ -632,20 +374,7 @@ export function HudBar({
               aria-label="Zoom in"
               onClick={onZoomIn}
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M5 12h14" />
-                <path d="M12 5v14" />
-              </svg>
+              <Icon name="plus" size={14} />
             </ToolbarButton>
           </HudTooltip>
         </Toolbar>

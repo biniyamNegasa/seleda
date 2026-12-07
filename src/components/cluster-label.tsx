@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { CLUSTER_LABEL_MAX_LENGTH } from "../lib/wereqet/types";
+import { Icon } from "./icons";
 
 interface ClusterLabelProps {
   clusterId: string;
@@ -42,27 +43,21 @@ export const ClusterLabel = React.memo(function ClusterLabel({
   }, [editing]);
 
   const setRef = React.useCallback(
-    (el: HTMLDivElement | null) => {
-      registerElement(clusterId, el);
-    },
+    (el: HTMLDivElement | null) => registerElement(clusterId, el),
     [clusterId, registerElement],
   );
 
   const commit = () => {
     setEditing(false);
     const cleaned = draft.trim().slice(0, CLUSTER_LABEL_MAX_LENGTH);
-    if (cleaned !== label) {
-      onChangeLabel(clusterId, cleaned);
-    }
+    if (cleaned !== label) onChangeLabel(clusterId, cleaned);
   };
 
   return (
     <div
       ref={setRef}
       className="wereqet-cluster-label"
-      style={{
-        transform: `translate3d(${Math.round(x)}px, ${Math.round(y - 38)}px, 0)`,
-      }}
+      style={{ transform: `translate3d(${Math.round(x)}px, ${Math.round(y - 38)}px, 0)` }}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
@@ -79,23 +74,12 @@ export const ClusterLabel = React.memo(function ClusterLabel({
           title={collapsed ? "Fan out stack" : "Fold into paper stack"}
           onClick={() => onToggleCollapse(clusterId)}
         >
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            style={{
-              transform: collapsed ? "rotate(-90deg)" : "rotate(0deg)",
-              transition: "transform 140ms ease",
-            }}
-          >
-            <path d="m6 9 6 6 6-6" />
-          </svg>
+          <Icon
+            name="chevron-down"
+            size={12}
+            strokeWidth={2.3}
+            className="wereqet-cluster-chevron"
+          />
         </button>
 
         {editing ? (

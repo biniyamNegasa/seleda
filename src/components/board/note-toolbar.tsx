@@ -1,0 +1,239 @@
+"use client";
+
+import * as React from "react";
+import { Toolbar, ToolbarButton, ToolbarSeparator } from "@ui-sdk/react/toolbar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
+import { noteHasPeleDiagram } from "../../lib/wereqet/pele";
+import { PAPER_TONES, type Note, type PaperTone } from "../../lib/wereqet/types";
+import { Icon } from "../icons";
+
+function NoteToolTip({
+  label,
+  side,
+  children,
+}: {
+  label: string;
+  side: "top" | "bottom";
+  children: React.ReactElement;
+}) {
+  return (
+    <Tooltip delay={350}>
+      <TooltipTrigger render={children} />
+      <TooltipContent className="wereqet-tooltip" side={side} sideOffset={6}>
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+export interface SelectedNoteToolbarProps {
+  note: Note;
+  editing: boolean;
+  isClustered: boolean;
+  anchorRect: {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+    width: number;
+    height: number;
+  };
+  viewport: { width: number; height: number };
+  preferBottom: boolean;
+  onChangeTone: (noteId: string, tone: PaperTone) => void;
+  onStartEdit: (noteId: string) => void;
+  onStopEdit: (noteId: string) => void;
+  onTogglePin: (noteId: string) => void;
+  onInsertChecklist: (noteId: string) => void;
+  onInsertDiagram: (noteId: string) => void;
+  onPeel: (noteId: string) => void;
+  onDuplicate: (noteId: string) => void;
+  onDelete: (noteId: string) => void;
+}
+
+/**
+ * Viewport-clamped floating contextual toolbar for the selected note.
+ * Always stays within `[8px .. vw-8px]` horizontally and safely clear of top/bottom HUD chrome.
+ */
+export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
+  note,
+  editing,
+  isClustered,
+  anchorRect,
+  viewport,
+  preferBottom,
+  onChangeTone,
+  onStartEdit,
+  onStopEdit,
+  onTogglePin,
+  onInsertChecklist,
+  onInsertDiagram,
+  onPeel,
+  onDuplicate,
+  onDelete,
+}: SelectedNoteToolbarProps) {
+  const toolbarRef = React.useRef<HTMLDivElement | null>(null);
+  const [measuredWidth, setMeasuredWidth] = React.useState(392);
+
+  const isDiagramCode = React.useMemo(() => noteHasPeleDiagram(note.text), [note.text]);
+
+  React.useLayoutEffect(() => {
+    const el = toolbarRef.current;
+    if (!el) return;
+    const w = Math.ceil(el.getBoundingClientRect().width);
+    if (w > 40 && Math.abs(w - measuredWidth) > 2) {
+      setMeasuredWidth(w);
+    }
+  }, [isClustered, isDiagramCode, measuredWidth]);
+
+  const margin = 8;
+  const topSafe = 66;
+  const bottomSafe = viewport.height - 104;
+  const barH = 42;
+  const gap = 10;
+
+  const canPlaceAbove = anchorRect.top - gap - barH >= topSafe;
+  const canPlaceBelow = anchorRect.bottom + gap + barH <= bottomSafe;
+  const side: "top" | "bottom" =
+    preferBottom && canPlaceBelow
+      ? "bottom"
+      : canPlaceAbove
+        ? "top"
+        : canPlaceBelow
+          ? "bottom"
+          : "top";
+
+  const rawTop = side === "top" ? anchorRect.top - gap - barH : anchorRect.bottom + gap;
+  const clampedTop = Math.max(topSafe, Math.min(bottomSafe - barH, Math.round(rawTop)));
+
+  const effectiveWidth = Math.min(measuredWidth, Math.max(120, viewport.width - margin * 2));
+  const rawLeft = anchorRect.left + anchorRect.width * 0.5 - effectiveWidth * 0.5;
+  const clampedLeft = Math.max(
+    margin,
+    Math.min(viewport.width - margin - effectiveWidth, Math.round(rawLeft)),
+  );
+
+  const tooltipSide = side === "bottom" ? "bottom" : "top";
+  const preventToolbarBlur = (e: React.PointerEvent | React.MouseEvent) => {
+    e.stopPropagation();
+    if (editing) e.preventDefault();
+  };
+
+  return (
+    <div
+      className="wereqet-note-toolbar-layer"
+      style={{ transform: `translate3d(${clampedLeft}px, ${clampedTop}px, 0)` }}
+    >
+      <div ref={toolbarRef} className="wereqet-inline-flex">
+        <Toolbar
+          className="wereqet-note-toolbar"
+          data-side={side}
+          aria-label="Note formatting and actions"
+          orientation="horizontal"
+          onPointerDown={preventToolbarBlur}
+          onMouseDown={preventToolbarBlur}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          {PAPER_TONES.map((tone) => (
+            <NoteToolTip key={tone.id} label={`${tone.label} paper`} side={tooltipSide}>
+              <ToolbarButton
+                className="wereqet-swatch"
+                aria-label={`${tone.label} paper`}
+                aria-pressed={note.tone === tone.id}
+                onClick={() => onChangeTone(note.id, tone.id)}
+              >
+                <span
+                  className="wereqet-swatch-dot"
+                  style={{ backgroundColor: `var(--tone-${tone.id})` }}
+                  aria-hidden="true"
+                />
+              </ToolbarButton>
+            </NoteToolTip>
+          ))}
+
+          <ToolbarSeparator className="wereqet-hud-sep" />
+
+          <NoteToolTip label={editing ? "Finish editing" : "Edit text"} side={tooltipSide}>
+            <ToolbarButton
+              className="wereqet-note-tool-btn"
+              aria-label="Edit note text"
+              aria-pressed={editing}
+              onClick={() => (editing ? onStopEdit(note.id) : onStartEdit(note.id))}
+            >
+              <Icon name="edit" size={14} />
+            </ToolbarButton>
+          </NoteToolTip>
+
+          <NoteToolTip
+            label={note.pinned ? "Unpin note (P)" : "Pin note to desk (P)"}
+            side={tooltipSide}
+          >
+            <ToolbarButton
+              className="wereqet-note-tool-btn"
+              aria-label="Pin note to desk"
+              aria-pressed={note.pinned}
+              onClick={() => onTogglePin(note.id)}
+            >
+              <Icon name="pin" size={14} />
+            </ToolbarButton>
+          </NoteToolTip>
+
+          <NoteToolTip label="Add checklist item" side={tooltipSide}>
+            <ToolbarButton
+              className="wereqet-note-tool-btn"
+              aria-label="Add checklist item"
+              onClick={() => onInsertChecklist(note.id)}
+            >
+              <Icon name="checklist" size={14} />
+            </ToolbarButton>
+          </NoteToolTip>
+
+          {!isDiagramCode ? (
+            <NoteToolTip label="Insert Pele diagram" side={tooltipSide}>
+              <ToolbarButton
+                className="wereqet-note-tool-btn"
+                aria-label="Insert Pele diagram"
+                onClick={() => onInsertDiagram(note.id)}
+              >
+                <Icon name="diagram" size={14} />
+              </ToolbarButton>
+            </NoteToolTip>
+          ) : null}
+
+          {isClustered ? (
+            <NoteToolTip label="Peel free (E or Alt+drag)" side={tooltipSide}>
+              <ToolbarButton
+                className="wereqet-note-tool-btn"
+                aria-label="Peel note from cluster"
+                onClick={() => onPeel(note.id)}
+              >
+                <Icon name="peel" size={14} />
+              </ToolbarButton>
+            </NoteToolTip>
+          ) : null}
+
+          <NoteToolTip label="Duplicate note" side={tooltipSide}>
+            <ToolbarButton
+              className="wereqet-note-tool-btn"
+              aria-label="Duplicate note"
+              onClick={() => onDuplicate(note.id)}
+            >
+              <Icon name="duplicate" size={14} />
+            </ToolbarButton>
+          </NoteToolTip>
+
+          <NoteToolTip label="Delete note" side={tooltipSide}>
+            <ToolbarButton
+              className="wereqet-note-tool-btn"
+              data-danger="true"
+              aria-label="Delete note"
+              onClick={() => onDelete(note.id)}
+            >
+              <Icon name="trash" size={14} />
+            </ToolbarButton>
+          </NoteToolTip>
+        </Toolbar>
+      </div>
+    </div>
+  );
+});

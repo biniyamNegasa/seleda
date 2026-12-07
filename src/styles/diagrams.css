@@ -1,0 +1,71 @@
+/* Pele Live SVG Diagrams themed to matte paper */
+.wereqet-pele-diagram {
+  margin: 6px 0;
+  width: 100%;
+  overflow-x: auto;
+  --pele-bg: var(--note-bg);
+  --pele-fg: var(--paper-ink);
+  --pele-muted: var(--paper-ink-muted);
+  --pele-line: #3b3228;
+  --pele-surface: rgba(255, 252, 245, 0.62);
+  --pele-surface-alt: rgba(36, 31, 26, 0.055);
+  --pele-border: rgba(64, 52, 38, 0.3);
+  --pele-accent: #a54c2e;
+  --pele-font: var(--font-sans);
+  --pele-radius: 5px;
+  --pele-series-1: #b85a3a;
+  --pele-series-2: #4f7750;
+  --pele-series-3: #4b6c8c;
+  --pele-series-4: #a8832c;
+  --pele-series-5: #9c586d;
+  --pele-series-6: #6b5b4b;
+}
+
+.wereqet-pele-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 440px;
+}
+
+.wereqet-pele-live-preview {
+  margin-bottom: 10px;
+  padding: 8px;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--note-bg) 55%, #fffcf5 45%);
+  border: 1px dashed rgba(64, 52, 38, 0.22);
+}
+
+.wereqet-pele-live-preview .wereqet-pele-diagram {
+  --pele-bg: color-mix(in oklab, var(--note-bg) 55%, #fffcf5 45%);
+}
+
+.wereqet-pele-loading {
+  margin: 6px 0;
+  padding: 14px 10px;
+  border-radius: 5px;
+  background: rgba(36, 31, 26, 0.05);
+  border: 1px dashed rgba(64, 52, 38, 0.2);
+  color: var(--paper-ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+.wereqet-pele-error {
+  margin: 6px 0;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: rgba(166, 59, 45, 0.1);
+  border: 1px solid rgba(166, 59, 45, 0.25);
+  color: #7c2b20;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.wereqet-note-textarea[data-code="true"] {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.48;
+}

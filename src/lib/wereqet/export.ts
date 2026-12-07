@@ -3,13 +3,14 @@ import {
   drawConnectorArrow,
   drawSmoothStroke,
 } from "./air-renderer.ts";
-import { parseNoteSegments, renderPeleDiagramForCanvas } from "./pele.ts";
 import {
-  PAPER_TONE_MAP,
-  sanitizeFilenameSegment,
-  type Board,
-  type Note,
-} from "./types.ts";
+  computeCollapsedStacks,
+  computeContentBounds,
+  getNoteHeight,
+} from "./board-geometry.ts";
+import { parseNoteSegments, renderPeleDiagramForCanvasAsync } from "./pele.ts";
+import { triggerBlobDownload } from "./storage/exporters.ts";
+import { PAPER_TONE_MAP, sanitizeFilenameSegment, type Board } from "./types.ts";
 
 const CHECK_RE = /^(\s*-\s*\[)([ xX])(\]\s*)(.*)$/;
 
@@ -19,9 +20,7 @@ function wrapTextLines(
   maxWidth: number,
 ): Array<{ text: string; checkbox?: boolean; checked?: boolean }> {
   const result: Array<{ text: string; checkbox?: boolean; checked?: boolean }> = [];
-  const rawLines = text.split("\n");
-
-  for (const raw of rawLines) {
+  for (const raw of text.split("\n")) {
     const match = CHECK_RE.exec(raw);
     const isCheck = Boolean(match);
     const checked = match ? match[2].toLowerCase() === "x" : false;
@@ -33,40 +32,28 @@ function wrapTextLines(
       continue;
     }
 
-    const words = content.split(/(\s+)/);
     let current = "";
     let firstLine = true;
-
-    for (const word of words) {
+    for (const word of content.split(/(\s+)/)) {
       const candidate = current + word;
       if (ctx.measureText(candidate).width <= availWidth || current === "") {
         current = candidate;
       } else {
-        result.push({
-          text: current.trimEnd(),
-          checkbox: firstLine && isCheck,
-          checked,
-        });
+        result.push({ text: current.trimEnd(), checkbox: firstLine && isCheck, checked });
         firstLine = false;
         current = word.trimStart();
       }
     }
     if (current || firstLine) {
-      result.push({
-        text: current.trimEnd(),
-        checkbox: firstLine && isCheck,
-        checked,
-      });
+      result.push({ text: current.trimEnd(), checkbox: firstLine && isCheck, checked });
     }
   }
-
   return result;
 }
 
 function loadSvgImage(svg: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
-    const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(url);
@@ -90,69 +77,24 @@ export async function exportBoardPng(
   measuredHeights: Map<string, number>,
   isNight: boolean,
 ): Promise<ExportPngResult> {
-  if (typeof document === "undefined") {
-    return { ok: false, scale: 1 };
-  }
+  if (typeof document === "undefined") return { ok: false, scale: 1 };
 
-  const notes = board.notes;
   const strokes = board.strokes ?? [];
   const connectors = board.connectors ?? [];
   const padding = 96;
 
-  // Compute collapsed stack lead mapping so PNG export matches live folded stacks 1:1
-  const clusterGroups = new Map<string, Note[]>();
-  for (const n of notes) {
-    if (!n.clusterId) continue;
-    const arr = clusterGroups.get(n.clusterId) ?? [];
-    arr.push(n);
-    clusterGroups.set(n.clusterId, arr);
-  }
-  const collapsedLeadByNoteId = new Map<string, string>();
-  const stackLeadCounts = new Map<string, number>();
-  const hiddenNoteIds = new Set<string>();
-  for (const [cid, members] of clusterGroups) {
-    if (members.length < 2 || !board.clusters[cid]?.collapsed) continue;
-    let lead = members[0];
-    for (const m of members) {
-      if (m.zOrder > lead.zOrder) lead = m;
-    }
-    stackLeadCounts.set(lead.id, members.length);
-    for (const m of members) {
-      collapsedLeadByNoteId.set(m.id, lead.id);
-      if (m.id !== lead.id) hiddenNoteIds.add(m.id);
-    }
-  }
-  const visibleNotes = notes.filter((n) => !hiddenNoteIds.has(n.id));
+  const { clusterGroups, collapsedLeadByNoteId, stackLeadCounts, hiddenNoteIds } =
+    computeCollapsedStacks(board.notes, board.clusters);
+  const visibleNotes = board.notes.filter((n) => !hiddenNoteIds.has(n.id));
 
-  let minX = -320;
-  let minY = -200;
-  let maxX = 320;
-  let maxY = 200;
+  const bounds = computeContentBounds(visibleNotes, strokes, {
+    measuredHeights,
+    noteTopPad: 44,
+    strokePad: 12,
+  }) ?? { minX: -320, minY: -200, maxX: 320, maxY: 200 };
 
-  if (visibleNotes.length > 0 || strokes.length > 0) {
-    minX = Infinity;
-    minY = Infinity;
-    maxX = -Infinity;
-    maxY = -Infinity;
-    for (const n of visibleNotes) {
-      const h = measuredHeights.get(n.id) ?? 136;
-      minX = Math.min(minX, n.x);
-      minY = Math.min(minY, n.y - 44);
-      maxX = Math.max(maxX, n.x + n.width);
-      maxY = Math.max(maxY, n.y + h);
-    }
-    for (const s of strokes) {
-      for (const [px, py] of s.points) {
-        minX = Math.min(minX, px - 12);
-        minY = Math.min(minY, py - 12);
-        maxX = Math.max(maxX, px + 12);
-        maxY = Math.max(maxY, py + 12);
-      }
-    }
-  }
-
-  const worldW = Math.max(640, maxX - minX + padding * 2);
-  const worldH = Math.max(420, maxY - minY + padding * 2);
+  const worldW = Math.max(640, bounds.maxX - bounds.minX + padding * 2);
+  const worldH = Math.max(420, bounds.maxY - bounds.minY + padding * 2);
   const scale = Math.max(1, Math.min(2, 3200 / Math.max(worldW, worldH)));
 
   const canvas = document.createElement("canvas");
@@ -160,28 +102,16 @@ export async function exportBoardPng(
   canvas.height = Math.round(worldH * scale);
   const ctx = canvas.getContext("2d");
   if (!ctx) return { ok: false, scale };
-
   ctx.scale(scale, scale);
 
-  // Desk background
+  // Desk background + sunlight/lamp vignette
   ctx.fillStyle = isNight ? "#181613" : "#f5f1e8";
   ctx.fillRect(0, 0, worldW, worldH);
 
-  // Subtle sunlight / desk lamp vignette
   const vx = isNight ? worldW * 0.5 : worldW * 0.18;
   const vy = isNight ? worldH * 0.18 : worldH * 0.12;
-  const grad = ctx.createRadialGradient(
-    vx,
-    vy,
-    10,
-    vx,
-    vy,
-    Math.max(worldW, worldH) * 0.65,
-  );
-  grad.addColorStop(
-    0,
-    isNight ? "rgba(255, 206, 138, 0.09)" : "rgba(255, 250, 238, 0.65)",
-  );
+  const grad = ctx.createRadialGradient(vx, vy, 10, vx, vy, Math.max(worldW, worldH) * 0.65);
+  grad.addColorStop(0, isNight ? "rgba(255, 206, 138, 0.09)" : "rgba(255, 250, 238, 0.65)");
   grad.addColorStop(1, "rgba(0, 0, 0, 0)");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, worldW, worldH);
@@ -196,21 +126,18 @@ export async function exportBoardPng(
     }
   }
 
-  const offsetX = padding - minX;
-  const offsetY = padding - minY;
+  const offsetX = padding - bounds.minX;
+  const offsetY = padding - bounds.minY;
 
-  // Draw elastic ink connectors UNDER paper notes (matching live air canvas z-layering)
+  // Elastic ink connectors UNDER paper notes
   ctx.save();
   ctx.translate(offsetX, offsetY);
-  const noteRectById = new Map<string, { x: number; y: number; w: number; h: number }>();
-  for (const n of visibleNotes) {
-    noteRectById.set(n.id, {
-      x: n.x,
-      y: n.y,
-      w: n.width,
-      h: measuredHeights.get(n.id) ?? 136,
-    });
-  }
+  const noteRectById = new Map(
+    visibleNotes.map((n) => [
+      n.id,
+      { x: n.x, y: n.y, w: n.width, h: getNoteHeight(n.id, measuredHeights) },
+    ]),
+  );
   const accentColor = isNight ? "rgba(224, 139, 99, 0.84)" : "rgba(184, 90, 58, 0.84)";
   const inkConnColor = isNight ? "rgba(228, 218, 202, 0.58)" : "rgba(58, 48, 38, 0.58)";
 
@@ -222,12 +149,7 @@ export async function exportBoardPng(
     const toRect = noteRectById.get(toId);
     if (!fromRect || !toRect) continue;
     const geom = computeConnectorGeometry(fromRect, toRect);
-    drawConnectorArrow(
-      ctx,
-      geom,
-      conn.color === "accent" ? accentColor : inkConnColor,
-      2,
-    );
+    drawConnectorArrow(ctx, geom, conn.color === "accent" ? accentColor : inkConnColor, 2);
     if (conn.label?.trim()) {
       ctx.save();
       ctx.font = '500 11.5px "Geist Variable", system-ui, sans-serif';
@@ -248,7 +170,7 @@ export async function exportBoardPng(
   }
   ctx.restore();
 
-  // Draw cluster labels
+  // Cluster labels
   ctx.font = '500 12px "Geist Variable", "Noto Sans Ethiopic", system-ui, sans-serif';
   for (const [clusterId, members] of clusterGroups) {
     if (members.length < 2) continue;
@@ -256,43 +178,30 @@ export async function exportBoardPng(
     if (!label) continue;
     const isCollapsed = Boolean(board.clusters[clusterId]?.collapsed);
     let lead = members[0];
-    for (const m of members) {
-      if (m.zOrder > lead.zOrder) lead = m;
-    }
+    for (const m of members) if (m.zOrder > lead.zOrder) lead = m;
     const cx = (isCollapsed ? lead.x : Math.min(...members.map((m) => m.x))) + offsetX;
     const cy = (isCollapsed ? lead.y : Math.min(...members.map((m) => m.y))) + offsetY - 26;
     ctx.fillStyle = isNight ? "#a4998a" : "#6c6256";
     ctx.fillText(`${label} (${members.length})`, cx, cy);
   }
 
-  // Draw visible notes sorted by zOrder (including rasterized Pele SVG diagrams & stack decks!)
-  const sorted = [...visibleNotes].sort((a, b) => a.zOrder - b.zOrder);
-  for (const note of sorted) {
+  // Visible notes sorted by zOrder
+  for (const note of [...visibleNotes].sort((a, b) => a.zOrder - b.zOrder)) {
     const tone = PAPER_TONE_MAP[note.tone] ?? PAPER_TONE_MAP.parchment;
     const paperFill = isNight ? tone.nightFill : tone.dayFill;
-    const h = measuredHeights.get(note.id) ?? 136;
+    const h = getNoteHeight(note.id, measuredHeights);
     const nx = note.x + offsetX;
     const ny = note.y + offsetY;
     const stackCount = stackLeadCounts.get(note.id) ?? 0;
 
-    // Pre-rasterize any Pele diagram blocks inside this note before rotating canvas
     const segments = parseNoteSegments(note.text);
-    const renderedDiagrams = new Map<
-      string,
-      { img: HTMLImageElement; width: number; height: number }
-    >();
+    const renderedDiagrams = new Map<string, { img: HTMLImageElement; width: number; height: number }>();
     for (const seg of segments) {
       if (seg.kind !== "diagram") continue;
-      const svgRes = renderPeleDiagramForCanvas(seg.code, paperFill, isNight);
+      const svgRes = await renderPeleDiagramForCanvasAsync(seg.code, paperFill, isNight);
       if (!svgRes) continue;
       const img = await loadSvgImage(svgRes.svg);
-      if (img) {
-        renderedDiagrams.set(seg.key, {
-          img,
-          width: svgRes.width,
-          height: svgRes.height,
-        });
-      }
+      if (img) renderedDiagrams.set(seg.key, { img, width: svgRes.width, height: svgRes.height });
     }
 
     ctx.save();
@@ -300,7 +209,6 @@ export async function exportBoardPng(
     ctx.rotate((note.angle * Math.PI) / 180);
     ctx.translate(-note.width * 0.5, -h * 0.5);
 
-    // Draw fanned stack sheets behind a collapsed lead card
     if (stackCount > 1) {
       for (const [dx, dy, deg] of [
         [-4, 10, -2.4],
@@ -325,12 +233,10 @@ export async function exportBoardPng(
     ctx.shadowBlur = 12;
     ctx.shadowOffsetX = isNight ? 1 : 3;
     ctx.shadowOffsetY = 5;
-
     ctx.fillStyle = paperFill;
     ctx.beginPath();
     ctx.roundRect(0, 0, note.width, h, 5);
     ctx.fill();
-
     ctx.shadowColor = "transparent";
     ctx.strokeStyle = tone.border;
     ctx.lineWidth = 1;
@@ -369,8 +275,7 @@ export async function exportBoardPng(
         continue;
       }
 
-      const lines = wrapTextLines(ctx, seg.text, innerW);
-      for (const line of lines) {
+      for (const line of wrapTextLines(ctx, seg.text, innerW)) {
         if (ty + lineHeight > h - 6) break;
         let tx = 16;
         if (line.checkbox) {
@@ -407,21 +312,17 @@ export async function exportBoardPng(
         ty += lineHeight;
       }
     }
-
     ctx.restore();
   }
 
-  // Draw freehand desk ink strokes OVER paper notes (matching live ink overlay canvas)
+  // Freehand ink strokes OVER paper notes
   if (strokes.length > 0) {
     ctx.save();
     ctx.translate(offsetX, offsetY);
-    for (const stroke of strokes) {
-      drawSmoothStroke(ctx, stroke, isNight);
-    }
+    for (const stroke of strokes) drawSmoothStroke(ctx, stroke, isNight);
     ctx.restore();
   }
 
-  // Subtle corner mark
   ctx.font = '600 11px "Geist Mono Variable", monospace';
   ctx.fillStyle = isNight ? "rgba(242, 236, 225, 0.42)" : "rgba(36, 31, 26, 0.42)";
   ctx.fillText(`WEREQET (ወረቀት) · ${board.name}`, 24, worldH - 22);
@@ -432,15 +333,7 @@ export async function exportBoardPng(
         resolve({ ok: false, scale });
         return;
       }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      const safeName = sanitizeFilenameSegment(board.name);
-      a.href = url;
-      a.download = `wereqet-${safeName}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, `wereqet-${sanitizeFilenameSegment(board.name)}.png`);
       resolve({ ok: true, scale });
     }, "image/png");
   });

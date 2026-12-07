@@ -4,7 +4,7 @@ import {
   PaperPhysicsEngine,
   SEAM_GAP,
   type PhysicsCallbacks,
-} from "../physics.ts";
+} from "../physics/index.ts";
 import type { ClusterMeta, Note } from "../types.ts";
 
 function makeNote(overrides: Partial<Note> & { id: string }): Note {

@@ -1,10 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {
-  CONNECTOR_LABEL_MAX_LENGTH,
-  type Connector,
-} from "../lib/wereqet/types";
+import { CONNECTOR_LABEL_MAX_LENGTH, type Connector } from "../lib/wereqet/types";
 
 interface ConnectorPillProps {
   connector: Connector;
@@ -49,18 +46,14 @@ export const ConnectorPill = React.memo(function ConnectorPill({
   }, [editing]);
 
   const setRef = React.useCallback(
-    (el: HTMLDivElement | null) => {
-      registerElement(connector.id, el);
-    },
+    (el: HTMLDivElement | null) => registerElement(connector.id, el),
     [connector.id, registerElement],
   );
 
   const commit = () => {
     setEditing(false);
     const clean = draft.trim().slice(0, CONNECTOR_LABEL_MAX_LENGTH);
-    if (clean !== (connector.label ?? "")) {
-      onUpdateLabel(connector.id, clean);
-    }
+    if (clean !== (connector.label ?? "")) onUpdateLabel(connector.id, clean);
   };
 
   const hasLabel = Boolean(connector.label?.trim());
@@ -105,31 +98,25 @@ export const ConnectorPill = React.memo(function ConnectorPill({
           />
           <button
             type="button"
-            className="wereqet-note-tool-btn"
-            style={{ minWidth: "22px", minHeight: "22px", padding: 0 }}
+            className="wereqet-note-tool-btn wereqet-note-tool-btn-xs"
             aria-label="Toggle connector accent color"
             title="Toggle accent color"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onToggleColor(connector.id)}
           >
             <span
-              className="wereqet-swatch-dot"
+              className="wereqet-swatch-dot wereqet-swatch-dot-sm"
               style={{
-                width: "10px",
-                height: "10px",
                 backgroundColor:
-                  connector.color === "accent"
-                    ? "var(--accent)"
-                    : "var(--ink-primary)",
+                  connector.color === "accent" ? "var(--accent)" : "var(--ink-primary)",
               }}
               aria-hidden="true"
             />
           </button>
           <button
             type="button"
-            className="wereqet-note-tool-btn"
+            className="wereqet-note-tool-btn wereqet-note-tool-btn-xs"
             data-danger="true"
-            style={{ minWidth: "22px", minHeight: "22px", padding: 0 }}
             aria-label="Delete connector"
             title="Remove link"
             onMouseDown={(e) => e.preventDefault()}

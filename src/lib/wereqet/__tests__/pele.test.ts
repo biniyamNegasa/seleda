@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  isPeleLoaded,
   MAX_PELE_DIAGRAM_CHARS,
   MAX_PELE_DIAGRAM_LINES,
   noteHasPeleDiagram,
   parseNoteSegments,
+  preloadPele,
   renderPeleDiagram,
   renderPeleDiagramForCanvas,
   sanitizePeleSvg,
@@ -49,7 +51,15 @@ test("parseNoteSegments splits prose and fenced mermaid/pele blocks (including u
   assert.equal(noteHasPeleDiagram("Buy coffee\n- [ ] Roast beans"), false);
 });
 
-test("renderPeleDiagram produces clean SVG and canvas export produces XML-valid single width/height", () => {
+test("renderPeleDiagram lazy-loads Pele, produces clean SVG, and canvas export produces XML-valid single width/height", async () => {
+  assert.equal(isPeleLoaded(), false, "Pele should not be loaded until first diagram render");
+  const pending = renderPeleDiagram("flowchart LR\n  A[Start] --> B[Ship]", "n_test");
+  assert.equal(pending.ok, false);
+  assert.equal(pending.ok === false && pending.pending, true);
+
+  await preloadPele();
+  assert.equal(isPeleLoaded(), true);
+
   const res = renderPeleDiagram("flowchart LR\n  A[Start] --> B[Ship]", "n_test");
   assert.equal(res.ok, true);
   if (res.ok) {
@@ -80,7 +90,8 @@ test("renderPeleDiagram produces clean SVG and canvas export produces XML-valid 
   assert.equal(safeFillRes.svg.includes("evil.test"), false);
 });
 
-test("adversarial security: Pele disables navigation links, blocks DoS, and sanitizes XSS/SVG vectors", () => {
+test("adversarial security: Pele disables navigation links, blocks DoS, and sanitizes XSS/SVG vectors", async () => {
+  await preloadPele();
   // 1. click directive attempting _self tab hijack or javascript: URI
   const linkPayloads = [
     'flowchart LR\n  A[Click Me] --> B[Next]\n  click A "https://evil.test/phish" _self',

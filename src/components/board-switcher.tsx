@@ -1,13 +1,9 @@
 "use client";
 
 import * as React from "react";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@ui-sdk/react/popover";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { BOARD_NAME_MAX_LENGTH, type Board } from "../lib/wereqet/types";
+import { Icon } from "./icons";
 
 interface BoardSwitcherProps {
   boards: Board[];
@@ -50,65 +46,30 @@ export function BoardSwitcher({
   };
 
   return (
-    <Popover open={open} onOpenChange={(next) => setOpen(next)}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger className="wereqet-hud-btn">
-        <span
-          style={{
-            maxWidth: "150px",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {activeBoard.name}
-        </span>
+        <span className="wereqet-board-name wereqet-truncate">{activeBoard.name}</span>
         <span className="wereqet-mono-tag">{activeBoard.notes.length}</span>
         <span className="visually-hidden"> notes — switch or manage boards</span>
-        <svg
-          width="13"
-          height="13"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m6 9 6 6 6-6" />
-        </svg>
+        <Icon name="chevron-down" size={13} />
       </PopoverTrigger>
 
       <PopoverContent
-        className="wereqet-popover"
+        className="wereqet-popover wereqet-switcher-popover"
         side="bottom"
         align="start"
         sideOffset={8}
-        style={{ width: "264px", padding: "10px" }}
       >
-        <PopoverTitle
-          style={{
-            margin: "0 0 8px",
-            padding: "0 4px",
-            fontSize: "0.72rem",
-            fontWeight: 600,
-            letterSpacing: "0.06em",
-            textTransform: "uppercase",
-            color: "var(--ink-muted)",
-          }}
-        >
-          Local Boards
-        </PopoverTitle>
+        <PopoverTitle className="wereqet-popover-heading">Local Boards</PopoverTitle>
 
-        {/* Inline rename current board */}
-        <div style={{ marginBottom: "8px", padding: "0 2px" }}>
+        <div className="wereqet-switcher-rename">
           {renaming ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 commitRename();
               }}
-              style={{ display: "flex", gap: "4px" }}
+              className="wereqet-switcher-form"
             >
               <label htmlFor="wereqet-board-rename" className="visually-hidden">
                 Board name
@@ -116,6 +77,7 @@ export function BoardSwitcher({
               <input
                 id="wereqet-board-rename"
                 type="text"
+                className="wereqet-switcher-input"
                 value={nameDraft}
                 maxLength={BOARD_NAME_MAX_LENGTH}
                 autoFocus
@@ -129,16 +91,6 @@ export function BoardSwitcher({
                     setRenaming(false);
                   }
                 }}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  padding: "5px 8px",
-                  borderRadius: "8px",
-                  border: "1.5px solid var(--accent)",
-                  background: "var(--desk-bg)",
-                  fontSize: "0.8125rem",
-                  outline: "none",
-                }}
               />
             </form>
           ) : (
@@ -146,7 +98,6 @@ export function BoardSwitcher({
               type="button"
               className="wereqet-menu-item"
               onClick={() => setRenaming(true)}
-              style={{ border: 0, background: "transparent", textAlign: "left" }}
             >
               <span>Rename “{activeBoard.name}”</span>
               <span className="wereqet-mono-tag">Edit</span>
@@ -156,53 +107,22 @@ export function BoardSwitcher({
 
         <div className="wereqet-menu-sep" />
 
-        <div
-          style={{
-            maxHeight: "200px",
-            overflowY: "auto",
-            display: "flex",
-            flexDirection: "column",
-            gap: "2px",
-            margin: "4px 0",
-          }}
-        >
+        <div className="wereqet-switcher-list">
           {boards.map((board) => {
             const isActive = board.id === activeBoard.id;
             return (
-              <div
-                key={board.id}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "4px",
-                }}
-              >
+              <div key={board.id} className="wereqet-switcher-row">
                 <button
                   type="button"
-                  className="wereqet-menu-item"
+                  className="wereqet-menu-item wereqet-flex-1"
                   data-active={isActive ? "true" : "false"}
                   aria-current={isActive ? "true" : undefined}
-                  style={{
-                    flex: 1,
-                    border: 0,
-                    background: isActive ? "var(--hud-active)" : "transparent",
-                    color: isActive ? "var(--accent)" : "var(--ink-primary)",
-                    textAlign: "left",
-                  }}
                   onClick={() => {
                     onSelectBoard(board.id);
                     setOpen(false);
                   }}
                 >
-                  <span
-                    style={{
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {board.name}
-                  </span>
+                  <span className="wereqet-truncate">{board.name}</span>
                   <span className="wereqet-mono-tag">{board.notes.length}</span>
                 </button>
 
@@ -214,20 +134,7 @@ export function BoardSwitcher({
                     aria-label={`Delete board ${board.name}`}
                     onClick={() => onDeleteBoard(board.id)}
                   >
-                    <svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M18 6 6 18" />
-                      <path d="m6 6 12 12" />
-                    </svg>
+                    <Icon name="close" size={13} />
                   </button>
                 ) : null}
               </div>
@@ -237,11 +144,10 @@ export function BoardSwitcher({
 
         <div className="wereqet-menu-sep" />
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "2px", marginTop: "4px" }}>
+        <div className="wereqet-col wereqet-switcher-actions">
           <button
             type="button"
             className="wereqet-menu-item"
-            style={{ border: 0, background: "transparent", textAlign: "left" }}
             onClick={() => {
               onCreateBoard();
               setOpen(false);
@@ -249,11 +155,9 @@ export function BoardSwitcher({
           >
             <span>+ New blank board</span>
           </button>
-
           <button
             type="button"
             className="wereqet-menu-item"
-            style={{ border: 0, background: "transparent", textAlign: "left" }}
             onClick={() => {
               onDuplicateBoard();
               setOpen(false);
@@ -261,11 +165,9 @@ export function BoardSwitcher({
           >
             <span>Duplicate current board</span>
           </button>
-
           <button
             type="button"
             className="wereqet-menu-item"
-            style={{ border: 0, background: "transparent", textAlign: "left" }}
             onClick={() => {
               onResetStarter();
               setOpen(false);

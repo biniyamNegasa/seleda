@@ -5,7 +5,7 @@ import {
   encodeBoardToShareUrl,
   formatBoardMarkdown,
   sanitizeBoard,
-} from "../storage.ts";
+} from "../storage/index.ts";
 import { sanitizeFilenameSegment, type Board } from "../types.ts";
 
 test("sanitizeBoard guards prototype pollution, deduplicates IDs, and prunes orphan clusters", () => {

@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@ui-sdk/react/dialog";
 import { PAPER_TONE_MAP, type Board, type Note } from "../lib/wereqet/types";
+import { Icon } from "./icons";
 
 interface SearchDialogProps {
   open: boolean;
@@ -31,24 +32,20 @@ export function SearchDialog({
   const listboxId = React.useId();
 
   React.useEffect(() => {
-    if (open) {
-      setQuery("");
-      setActiveIndex(0);
-      const raf = window.requestAnimationFrame(() => inputRef.current?.focus());
-      return () => window.cancelAnimationFrame(raf);
-    }
+    if (!open) return;
+    setQuery("");
+    setActiveIndex(0);
+    const raf = window.requestAnimationFrame(() => inputRef.current?.focus());
+    return () => window.cancelAnimationFrame(raf);
   }, [open]);
 
   const matches = React.useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = board.notes.map((note) => {
-      const clusterLabel = note.clusterId
-        ? board.clusters[note.clusterId]?.label?.trim() ?? ""
-        : "";
-      const toneLabel = PAPER_TONE_MAP[note.tone]?.label ?? note.tone;
-      return { note, clusterLabel, toneLabel };
-    });
-
+    const list = board.notes.map((note) => ({
+      note,
+      clusterLabel: note.clusterId ? (board.clusters[note.clusterId]?.label?.trim() ?? "") : "",
+      toneLabel: PAPER_TONE_MAP[note.tone]?.label ?? note.tone,
+    }));
     if (!q) return list;
     return list.filter(
       ({ note, clusterLabel, toneLabel }) =>
@@ -63,8 +60,7 @@ export function SearchDialog({
   }, [query]);
 
   React.useEffect(() => {
-    if (!open) return;
-    optionRefs.current.get(activeIndex)?.scrollIntoView({ block: "nearest" });
+    if (open) optionRefs.current.get(activeIndex)?.scrollIntoView({ block: "nearest" });
   }, [activeIndex, open]);
 
   const selectNote = (note: Note) => {
@@ -73,39 +69,16 @@ export function SearchDialog({
   };
 
   const activeOptionId =
-    matches.length > 0 && matches[activeIndex]
-      ? `${listboxId}-opt-${matches[activeIndex].note.id}`
-      : undefined;
+    matches[activeIndex] ? `${listboxId}-opt-${matches[activeIndex].note.id}` : undefined;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop className="wereqet-dialog-backdrop" />
       <DialogContent className="wereqet-dialog">
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "12px",
-          }}
-        >
+        <div className="wereqet-dialog-header">
           <div>
-            <DialogTitle
-              style={{
-                margin: 0,
-                fontSize: "1rem",
-                fontWeight: 600,
-              }}
-            >
-              Jump to Note
-            </DialogTitle>
-            <DialogDescription
-              style={{
-                margin: "2px 0 0",
-                fontSize: "0.78rem",
-                color: "var(--ink-muted)",
-              }}
-            >
+            <DialogTitle className="wereqet-dialog-title">Jump to Note</DialogTitle>
+            <DialogDescription className="wereqet-dialog-desc">
               Filter notes by text, cluster label, or paper tone.
             </DialogDescription>
           </div>
@@ -113,20 +86,7 @@ export function SearchDialog({
             className="wereqet-hud-btn wereqet-hud-btn-icon"
             aria-label="Close jump to note dialog"
           >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
+            <Icon name="close" size={16} />
           </DialogClose>
         </div>
 
@@ -157,31 +117,16 @@ export function SearchDialog({
           }}
         />
 
-        <div
-          id={listboxId}
-          className="wereqet-search-list"
-          role="listbox"
-          aria-label="Matching notes"
-        >
+        <div id={listboxId} className="wereqet-search-list" role="listbox" aria-label="Matching notes">
           {matches.length === 0 ? (
-            <div
-              style={{
-                padding: "16px 8px",
-                textAlign: "center",
-                color: "var(--ink-muted)",
-                fontSize: "0.82rem",
-              }}
-            >
-              No notes match “{query}”.
-            </div>
+            <div className="wereqet-search-empty">No notes match “{query}”.</div>
           ) : (
             matches.map(({ note, clusterLabel }, index) => {
               const firstLine = note.text.split("\n")[0]?.trim() || "Empty note";
-              const optionId = `${listboxId}-opt-${note.id}`;
               return (
                 <button
                   key={note.id}
-                  id={optionId}
+                  id={`${listboxId}-opt-${note.id}`}
                   ref={(el) => {
                     if (el) optionRefs.current.set(index, el);
                     else optionRefs.current.delete(index);
@@ -196,28 +141,13 @@ export function SearchDialog({
                   onClick={() => selectNote(note)}
                 >
                   <span
-                    className="wereqet-swatch-dot"
-                    style={{
-                      backgroundColor: `var(--tone-${note.tone})`,
-                      flexShrink: 0,
-                    }}
+                    className="wereqet-swatch-dot wereqet-shrink-0"
+                    style={{ backgroundColor: `var(--tone-${note.tone})` }}
                     aria-hidden="true"
                   />
-                  <span
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {firstLine}
-                  </span>
+                  <span className="wereqet-flex-1 wereqet-truncate">{firstLine}</span>
                   {clusterLabel ? (
-                    <span className="wereqet-mono-tag" style={{ flexShrink: 0 }}>
-                      {clusterLabel}
-                    </span>
+                    <span className="wereqet-mono-tag wereqet-shrink-0">{clusterLabel}</span>
                   ) : null}
                 </button>
               );
@@ -228,3 +158,5 @@ export function SearchDialog({
     </Dialog>
   );
 }
+
+export default SearchDialog;
