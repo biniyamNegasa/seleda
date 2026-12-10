@@ -79,22 +79,28 @@ export const SelectedNoteToolbar = React.memo(function SelectedNoteToolbar({
 }: SelectedNoteToolbarProps) {
   const toolbarRef = React.useRef<HTMLDivElement | null>(null);
   const [measuredWidth, setMeasuredWidth] = React.useState(392);
+  const [measuredHeight, setMeasuredHeight] = React.useState(42);
 
   const isDiagramCode = React.useMemo(() => noteHasPeleDiagram(note.text), [note.text]);
 
   React.useLayoutEffect(() => {
     const el = toolbarRef.current;
     if (!el) return;
-    const w = Math.ceil(el.getBoundingClientRect().width);
+    const rect = el.getBoundingClientRect();
+    const w = Math.ceil(rect.width);
+    const h = Math.ceil(rect.height);
     if (w > 40 && Math.abs(w - measuredWidth) > 2) {
       setMeasuredWidth(w);
     }
-  }, [editing, isClustered, isDiagramCode, measuredWidth, note.height]);
+    if (h > 20 && Math.abs(h - measuredHeight) > 2) {
+      setMeasuredHeight(h);
+    }
+  }, [editing, isClustered, isDiagramCode, measuredHeight, measuredWidth, note.height, viewport.width]);
 
   const margin = 8;
   const topSafe = 66;
   const bottomSafe = viewport.height - 104;
-  const barH = 42;
+  const barH = measuredHeight;
   const gap = 10;
 
   const canPlaceAbove = anchorRect.top - gap - barH >= topSafe;

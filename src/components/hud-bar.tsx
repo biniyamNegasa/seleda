@@ -388,9 +388,18 @@ export function HudBar({
         </Toolbar>
 
         <div className="seleda-hint-line" aria-hidden="true">
-          Double-click desk to write · Drag edge dot to link ·{" "}
-          <kbd className="seleda-kbd">I</kbd> ink pen ·{" "}
-          <kbd className="seleda-kbd">G</kbd> group loose notes
+          {readOnly ? (
+            <>
+              Read-only preview · Drag desk to pan · Scroll to zoom ·{" "}
+              <kbd className="seleda-kbd">0</kbd> fit view
+            </>
+          ) : (
+            <>
+              Double-click desk to write · Drag edge dot to link ·{" "}
+              <kbd className="seleda-kbd">I</kbd> ink pen ·{" "}
+              <kbd className="seleda-kbd">G</kbd> group loose notes
+            </>
+          )}
         </div>
       </nav>
     </>

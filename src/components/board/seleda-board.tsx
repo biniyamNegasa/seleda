@@ -143,6 +143,7 @@ export function SeledaBoard() {
     gridRef,
     worldRef,
     activeBoardRef,
+    isPreviewModeRef,
     engineRef,
     measuredHeightsRef,
     updateActiveBoard,
@@ -431,7 +432,7 @@ export function SeledaBoard() {
   );
 
   return (
-    <div className="seleda-app">
+    <div className="seleda-app" data-ink-open={inkMode !== "off"}>
       <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
         {liveStatus}
       </div>

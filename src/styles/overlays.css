@@ -236,6 +236,13 @@
   pointer-events: none;
 }
 
+@media (max-width: 680px), (pointer: coarse) {
+  .seleda-toast-region {
+    top: 72px;
+    right: 10px;
+  }
+}
+
 .seleda-toast {
   display: flex;
   align-items: center;

@@ -15,6 +15,7 @@ export function useCamera(options: {
   gridRef: React.RefObject<HTMLDivElement | null>;
   worldRef: React.RefObject<HTMLDivElement | null>;
   activeBoardRef: React.RefObject<Board>;
+  isPreviewModeRef?: React.RefObject<boolean>;
   engineRef: React.RefObject<PaperPhysicsEngine | null>;
   measuredHeightsRef: React.RefObject<Map<string, number>>;
   updateActiveBoard: (updater: (board: Board) => Board) => void;
@@ -27,6 +28,7 @@ export function useCamera(options: {
     gridRef,
     worldRef,
     activeBoardRef,
+    isPreviewModeRef,
     engineRef,
     measuredHeightsRef,
     updateActiveBoard,
@@ -62,7 +64,8 @@ export function useCamera(options: {
     const desk = deskRef.current;
     const engine = engineRef.current;
     const board = activeBoardRef.current;
-    if (!desk || board.notes.length === 0) {
+    const strokes = board.strokes ?? [];
+    if (!desk || (board.notes.length === 0 && strokes.length === 0)) {
       setAllNotesOffscreen(false);
       return;
     }
@@ -86,6 +89,18 @@ export function useCamera(options: {
       ) {
         anyVisible = true;
         break;
+      }
+    }
+    if (!anyVisible && strokes.length > 0) {
+      outer: for (const stroke of strokes) {
+        for (const [px, py] of stroke.points) {
+          const sx = w * 0.5 + cam.x + px * cam.zoom;
+          const sy = h * 0.5 + cam.y + py * cam.zoom;
+          if (sx > 16 && sx < w - 16 && sy > 16 && sy < h - 16) {
+            anyVisible = true;
+            break outer;
+          }
+        }
       }
     }
     setAllNotesOffscreen(!anyVisible);
@@ -166,14 +181,15 @@ export function useCamera(options: {
   const computeInitialCamera = React.useCallback(
     (board: Board): Camera => {
       const desk = deskRef.current;
+      const strokes = board.strokes ?? [];
       if (
         desk &&
-        board.notes.length > 0 &&
+        (board.notes.length > 0 || strokes.length > 0) &&
         board.camera.x === 0 &&
         board.camera.y === 0 &&
         board.camera.zoom === 1
       ) {
-        const bounds = computeContentBounds(board.notes, [], {
+        const bounds = computeContentBounds(board.notes, strokes, {
           measuredHeights: measuredHeightsRef.current,
           noteTopPad: 40,
           defaultHeight: 190,
@@ -181,8 +197,11 @@ export function useCamera(options: {
         if (bounds) {
           const vw = desk.clientWidth;
           const vh = desk.clientHeight;
-          const topSafe = 74;
-          const bottomSafe = vw < 680 ? 84 : 114;
+          const inPreview =
+            Boolean(isPreviewModeRef?.current) ||
+            (typeof window !== "undefined" && window.location.hash.startsWith("#b="));
+          const topSafe = inPreview ? (vw < 680 ? 156 : 122) : 74;
+          const bottomSafe = vw < 680 ? 92 : 114;
           const sideSafe = vw < 680 ? 18 : 28;
           const availW = Math.max(200, vw - sideSafe * 2);
           const availH = Math.max(200, vh - topSafe - bottomSafe);
@@ -194,8 +213,8 @@ export function useCamera(options: {
             vh * 0.5 + bounds.maxY <= vh - bottomSafe;
 
           if (!fitsDefault) {
-            const contentW = Math.max(240, bounds.maxX - bounds.minX);
-            const contentH = Math.max(200, bounds.maxY - bounds.minY);
+            const contentW = Math.max(200, bounds.maxX - bounds.minX);
+            const contentH = Math.max(180, bounds.maxY - bounds.minY);
             const fitZoom = Math.max(
               MIN_ZOOM,
               Math.min(1, Math.min(availW / contentW, availH / contentH)),
@@ -212,7 +231,7 @@ export function useCamera(options: {
       }
       return { ...board.camera };
     },
-    [deskRef, measuredHeightsRef],
+    [deskRef, isPreviewModeRef, measuredHeightsRef],
   );
 
   const screenToWorld = React.useCallback(
@@ -273,13 +292,14 @@ export function useCamera(options: {
   const handleResetView = React.useCallback(() => {
     const desk = deskRef.current;
     const notes = activeBoardRef.current.notes;
-    if (!desk || notes.length === 0) {
+    const strokes = activeBoardRef.current.strokes ?? [];
+    if (!desk || (notes.length === 0 && strokes.length === 0)) {
       setCamera({ x: 0, y: 0, zoom: 1 });
       announce("View reset to center");
       return;
     }
 
-    const bounds = computeContentBounds(notes, [], {
+    const bounds = computeContentBounds(notes, strokes, {
       measuredHeights: measuredHeightsRef.current,
       getNotePos: (n: Note) => {
         const b = engineRef.current?.bodies.get(n.id);
@@ -288,19 +308,29 @@ export function useCamera(options: {
     });
     if (!bounds) return;
 
-    const padX = desk.clientWidth < 680 ? 24 : 96;
-    const padY = desk.clientWidth < 680 ? 96 : 132;
-    const contentW = Math.max(240, bounds.maxX - bounds.minX + padX * 2);
-    const contentH = Math.max(200, bounds.maxY - bounds.minY + padY * 2);
+    const vw = desk.clientWidth;
+    const vh = desk.clientHeight;
+    const inPreview = Boolean(isPreviewModeRef?.current);
+    const topSafe = inPreview ? (vw < 680 ? 156 : 122) : 74;
+    const bottomSafe = vw < 680 ? 92 : 114;
+    const sideSafe = vw < 680 ? 18 : 48;
+    const availW = Math.max(200, vw - sideSafe * 2);
+    const availH = Math.max(200, vh - topSafe - bottomSafe);
+    const contentW = Math.max(200, bounds.maxX - bounds.minX);
+    const contentH = Math.max(180, bounds.maxY - bounds.minY);
     const fitZoom = Math.max(
       MIN_ZOOM,
-      Math.min(1.05, Math.min(desk.clientWidth / contentW, desk.clientHeight / contentH)),
+      Math.min(1.05, Math.min(availW / contentW, availH / contentH)),
     );
     const cx = (bounds.minX + bounds.maxX) * 0.5;
     const cy = (bounds.minY + bounds.maxY) * 0.5;
-    setCamera({ x: -cx * fitZoom, y: -cy * fitZoom, zoom: fitZoom });
-    announce("View fitted to all notes");
-  }, [activeBoardRef, announce, deskRef, engineRef, measuredHeightsRef, setCamera]);
+    setCamera({
+      x: -cx * fitZoom,
+      y: topSafe + availH * 0.5 - vh * 0.5 - cy * fitZoom,
+      zoom: fitZoom,
+    });
+    announce("View fitted to board content");
+  }, [activeBoardRef, announce, deskRef, engineRef, isPreviewModeRef, measuredHeightsRef, setCamera]);
 
   const handlePanToWorld = React.useCallback(
     (worldX: number, worldY: number) => {

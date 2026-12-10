@@ -47,20 +47,22 @@ export const BatchToolbar = React.memo(function BatchToolbar({
         <span className="seleda-preview-text">
           Previewing <strong>“{previewBoardName}”</strong> (read-only)
         </span>
-        <button
-          type="button"
-          className="seleda-hud-btn seleda-hud-btn-xs seleda-hud-btn-accent"
-          onClick={onSavePreviewCopy}
-        >
-          Save copy to my desk
-        </button>
-        <button
-          type="button"
-          className="seleda-note-tool-btn"
-          onClick={onExitPreview}
-        >
-          Back to my desk
-        </button>
+        <span className="seleda-preview-actions">
+          <button
+            type="button"
+            className="seleda-hud-btn seleda-hud-btn-xs seleda-hud-btn-accent"
+            onClick={onSavePreviewCopy}
+          >
+            Save copy to my desk
+          </button>
+          <button
+            type="button"
+            className="seleda-note-tool-btn"
+            onClick={onExitPreview}
+          >
+            Back to my desk
+          </button>
+        </span>
       </div>
     );
   }
@@ -166,7 +168,7 @@ export const BatchToolbar = React.memo(function BatchToolbar({
   if (allNotesOffscreen) {
     return (
       <div className="seleda-floating-banner">
-        <span>Notes are off-screen</span>
+        <span>Board content is off-screen</span>
         <button
           type="button"
           className="seleda-hud-btn seleda-hud-btn-primary seleda-hud-btn-xs"
