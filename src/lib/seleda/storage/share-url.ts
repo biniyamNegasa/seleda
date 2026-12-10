@@ -75,10 +75,12 @@ async function compressBytes(data: Uint8Array): Promise<{ compressed: boolean; b
   if (typeof CompressionStream !== "undefined") {
     try {
       const cs = new CompressionStream("deflate-raw");
+      // Start reading concurrently before writing/closing so browser TransformStream backpressure never deadlocks
+      const readPromise = new Response(cs.readable).arrayBuffer();
       const writer = cs.writable.getWriter();
-      await writer.write(new Uint8Array(data));
-      await writer.close();
-      return { compressed: true, bytes: new Uint8Array(await new Response(cs.readable).arrayBuffer()) };
+      const writePromise = writer.write(new Uint8Array(data)).then(() => writer.close());
+      const [, buffer] = await Promise.all([writePromise, readPromise]);
+      return { compressed: true, bytes: new Uint8Array(buffer) };
     } catch {
       // Fallback uncompressed
     }

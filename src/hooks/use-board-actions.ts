@@ -839,8 +839,35 @@ export function useBoardActions(deps: BoardActionsDeps) {
       handleShareLink: async () => {
         try {
           const { url, tooLong } = await encodeBoardToShareUrl(d().getLiveActiveBoard());
+          let copied = false;
+
           if (navigator.clipboard?.writeText) {
-            await navigator.clipboard.writeText(url);
+            try {
+              await navigator.clipboard.writeText(url);
+              copied = true;
+            } catch {
+              // Fallback below when async clipboard permission/activation is rejected (e.g. Safari)
+            }
+          }
+
+          if (!copied && typeof document !== "undefined") {
+            try {
+              const ta = document.createElement("textarea");
+              ta.value = url;
+              ta.setAttribute("readonly", "");
+              ta.style.position = "fixed";
+              ta.style.opacity = "0";
+              ta.style.pointerEvents = "none";
+              document.body.appendChild(ta);
+              ta.select();
+              copied = document.execCommand("copy");
+              ta.remove();
+            } catch {
+              copied = false;
+            }
+          }
+
+          if (copied) {
             toast(
               tooLong
                 ? "Share link copied (large board — JSON export recommended)"
